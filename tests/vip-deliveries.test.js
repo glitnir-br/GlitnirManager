@@ -61,11 +61,11 @@ test('API aplica permissão específica e valida montaria antes de registrar', a
   assert.equal((await request({ action: 'create', playerId, operationKey: batchId, packageKey: 'ragnarok', reference: 'pedido-1' })).statusCode, 400);
   assert.equal(inserted, null);
 });
-test('registro usa lista do servidor e bloqueia referência duplicada', async () => {
-  const body = { action: 'create', playerId, operationKey: batchId, packageKey: 'asgard', reference: ' Pedido-1 ', items: [{ prefab: 'Cheat', quantity: 999 }] };
+test('registro dispensa referência manual, usa lista do servidor e bloqueia operação duplicada', async () => {
+  const body = { action: 'create', playerId, operationKey: batchId, packageKey: 'asgard', items: [{ prefab: 'Cheat', quantity: 999 }] };
   assert.equal((await request(body)).statusCode, 200);
   assert.deepEqual(inserted.items, vipItems('asgard'));
-  assert.equal(inserted.reference, 'pedido-1');
+  assert.equal(inserted.reference, batchId);
   duplicate = true;
   assert.equal((await request(body)).statusCode, 409);
 });

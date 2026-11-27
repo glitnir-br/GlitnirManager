@@ -32,8 +32,7 @@ export default async function handler(req, res) {
     }
     if (action === 'create') {
       if (!uuid(body.operationKey) || !uuid(body.playerId)) throw fail('Jogador ou identificação inválida.');
-      const reference = String(body.reference || '').trim().toLowerCase();
-      if (!reference || reference.length > 120) throw fail('Informe uma referência de compra ou concessão com até 120 caracteres.');
+      const reference = body.operationKey;
       let items;
       try { items = vipItems(body.packageKey, body.mount); } catch (error) { throw fail(error.message); }
       const { data: player, error: playerError } = await admin.from('players').select('id,steamid,nick,personagens').eq('id', body.playerId).eq('server', server).maybeSingle();
