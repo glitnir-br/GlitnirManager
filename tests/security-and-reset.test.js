@@ -14,6 +14,7 @@ const migrations = [
   '20261018_000021_vip_packages_and_deliveries.sql', '20261018_000024_player_item_deliveries.sql',
   '20261112_000028_safe_data_reset.sql', '20261112_000029_security_hardening.sql',
   '20261112_000030_safe_sync_deliveries.sql', '20261112_000031_mod_comparison.sql', '20261112_000032_mod_background_job.sql',
+  '20261022_000028_optional_item_delivery_quality.sql', '20261127_000040_vip_deliveries.sql',
 ];
 
 async function database() {
@@ -44,7 +45,8 @@ async function login(db, email) {
 
 test('perfis principais e usuários bloqueados são protegidos; acesso financeiro respeita permissões', async (t) => {
   const db = await database(); t.after(() => db.close());
-  assert.equal((await db.query("select allowed from public.role_permissions where role_key='administrador' and page_key='mods'")).rows[0].allowed, true);
+  assert.equal((await db.query("select allowed from public.role_permissions where role_key='administrador' and page_key='vip_deliveries'")).rows[0].allowed, true);
+  assert.equal((await db.query("select * from public.role_permissions where page_key='mods'")).rows.length, 0);
   await login(db, 'admin@example.test');
   await assert.rejects(db.exec("update public.user_profiles set role='adm_principal' where email='admin@example.test'"));
   await assert.rejects(db.exec("insert into public.user_profiles(email,role,status) values ('new@example.test','adm_principal','ativo')"));
@@ -58,7 +60,7 @@ test('perfis principais e usuários bloqueados são protegidos; acesso financeir
   await login(db, 'finance@example.test');
   assert.equal((await db.query('select public.glitnir_can_access_finance() as allowed')).rows[0].allowed, true);
   await db.exec('reset role');
-  await db.exec("insert into public.role_permissions(role_key,page_key,allowed) values ('financeiro','financeiro',false)");
+  await db.exec("insert into public.role_permissions(role_key,page_key,allowed) values ('financeiro','financeiro',false) on conflict (role_key,page_key) do update set allowed=excluded.allowed");
   await login(db, 'finance@example.test');
   assert.equal((await db.query('select public.glitnir_can_access_finance() as allowed')).rows[0].allowed, false);
 });
@@ -99,6 +101,23 @@ test('somente um envio não conferido por jogador e prefab é permitido', async 
   await db.exec("update public.player_item_deliveries set status='verificada_nao_entregue'");
   await db.query(insert, ['em_processamento']);
   assert.equal((await db.query('select count(*)::int as n from public.player_item_deliveries')).rows[0].n, 2);
+});
+
+test('entregas VIP impedem referência e item duplicados e bloqueiam escrita direta do cliente', async (t) => {
+  const db = await database(); t.after(() => db.close());
+  const insert = `insert into public.vip_package_deliveries(id,steamid,character_name,server,package_key,reference,items,created_by)
+    values(gen_random_uuid(),'76561190000000000','Jogador',$1,'midgard','pedido-1','[]'::jsonb,'admin') returning id`;
+  const first = (await db.query(insert, ['server_1'])).rows[0].id;
+  await assert.rejects(db.query(insert, ['server_1']), { code: '23505' });
+  await db.query(insert, ['server_2']);
+  const item = `insert into public.player_item_deliveries(operation_key,vip_delivery_id,steamid,character_name,server,friendly_name,prefab,quantity,status,command,created_by)
+    values(gen_random_uuid(),$1,'76561190000000000','Jogador','server_1','Moedas','GlitnirCoin',3,'entregue','comando','admin')`;
+  await db.query(item, [first]);
+  await assert.rejects(db.query(item, [first]), { code: '23505' });
+  await db.exec('grant select,insert on public.vip_package_deliveries to authenticated');
+  await login(db, 'admin@example.test');
+  assert.equal((await db.query('select * from public.vip_package_deliveries')).rows.length, 0);
+  await assert.rejects(db.query(insert, ['server_1']), { code: '42501' });
 });
 
 test('sincronização de mods impede concorrência e só publica resultado completo', async (t) => {

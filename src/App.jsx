@@ -23,7 +23,7 @@ import Administracao from '@/pages/Administracao';
 import Personagem from '@/pages/Personagem';
 import Rcon from '@/pages/Rcon';
 import Territorios from '@/pages/Territorios';
-import Mods from '@/pages/Mods';
+import VipDeliveries from '@/pages/VipDeliveries';
 import UserProfile from '@/pages/UserProfile';
 import DeleteConfirmationProvider from '@/components/DeleteConfirmationProvider';
 import PagePermissionGuard from '@/components/PagePermissionGuard';
@@ -79,7 +79,8 @@ const AuthenticatedApp = () => {
         <Route path="/rcon-testes" element={<PagePermissionGuard page="rcon_testes"><Rcon testMode /></PagePermissionGuard>} />
         <Route path="/jogadores" element={<PagePermissionGuard page="jogadores"><Jogadores /></PagePermissionGuard>} />
         <Route path="/territorios" element={<PagePermissionGuard page="territorios"><Territorios /></PagePermissionGuard>} />
-        <Route path="/mods" element={<PagePermissionGuard page="mods"><Mods /></PagePermissionGuard>} />
+        <Route path="/vip-deliveries" element={<PagePermissionGuard page="vip_deliveries"><VipDeliveries /></PagePermissionGuard>} />
+        <Route path="/mods" element={<Navigate to="/vip-deliveries" replace />} />
         <Route path="/players" element={<Navigate to="/jogadores" replace />} />
         <Route path="/financeiro" element={<PagePermissionGuard page="financeiro"><Financeiro /></PagePermissionGuard>} />
         <Route path="/financas" element={<Navigate to="/financeiro" replace />} />
