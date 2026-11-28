@@ -38,10 +38,12 @@ Documentation: [https://docs.base44.com/Integrations/Using-GitHub](https://docs.
 
 Support: [https://app.base44.com/support](https://app.base44.com/support)
 
-**Entregas VIP**
+**Doações e entregas**
 
-A tela `/vip-deliveries` substitui o comparador de Mods. Antes de publicar essa versão, aplique a migração `supabase/migrations/20261127_000040_vip_deliveries.sql` no Supabase. Ela preserva as tabelas VIP antigas e cria `vip_package_deliveries`, vinculando cada item ao histórico de envios existente. A API utiliza as mesmas variáveis Supabase e RCON do envio individual.
+A tela `/doacoes` reúne doações normais e VIP; `/vip-deliveries` redireciona para ela. Aplique no Supabase, em ordem, as migrações `20261127_000040_vip_deliveries.sql`, `20261128_000041_remove_test_rcon.sql` e `20261128_000042_donation_deliveries.sql` antes de publicar essa versão. As tabelas VIP antigas são preservadas. A API utiliza as mesmas variáveis Supabase e RCON do envio individual.
 
-Selecione servidor, jogador e pacote e clique em **Enviar pacote**. Após uma única confirmação, o pacote é registrado e enviado automaticamente. Ragnarok exige exatamente uma montaria. O sistema gera a identificação da operação sem solicitar referência de compra. No histórico abaixo, use **Enviar pendentes** para retomar uma entrega: cada item usa `consoleCommand mpmail send <SteamID> <prefab> <quantidade>`. Itens entregues são ignorados nas próximas tentativas; resultados incertos exigem conferência no jogo. O administrador pode repetir itens com falha ou confirmados como não entregues. Não há soma de níveis nem lançamento financeiro automático.
+Selecione servidor, jogador e uma opção da tabela de moedas ou um pacote VIP. Os valores são fixos: Midgard R$ 19,90; Asgard R$ 39,90; Valhalla R$ 59,90; Ragnarok R$ 100,00. Ragnarok exige exatamente uma montaria. Após uma confirmação, o servidor registra a doação e o lançamento financeiro em uma transação, antes de iniciar o envio. Uma repetição da mesma operação não cria um segundo lançamento. A doação normal entrega somente GlitnirCoin, com valor e quantidade obtidos da tabela global de doações (`gc_tabelas`, `server_1`). Quando a tabela está vazia, utiliza os mesmos valores padrão do Financeiro.
+
+No histórico abaixo, use **Enviar pendentes** para retomar uma entrega: cada item usa `consoleCommand mpmail send <SteamID> <prefab> <quantidade>`. Itens entregues são ignorados nas próximas tentativas; resultados incertos exigem conferência no jogo. O administrador pode repetir itens com falha ou confirmados como não entregues. O Financeiro marca a entrega como concluída somente quando todos os itens tiverem sido entregues ou conferidos como entregues. Falhas mantêm o recebimento registrado e o envio pendente. No Financeiro, **Doação avulsa** registra apenas o recebimento, sem enviar itens.
 
 Os códigos fornecidos ainda precisam ser validados no servidor real. Os testes automatizados utilizam RCON simulado e não enviam itens a jogadores reais.

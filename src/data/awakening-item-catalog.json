@@ -1,4 +1,64 @@
 {
+  "RF_EternalCultivator": {
+    "prefab": "RF_EternalCultivator",
+    "english": "Cultivador Eterno",
+    "source": "Pacotes VIP Awakening",
+    "sendable": true
+  },
+  "RF_EternalHoe": {
+    "prefab": "RF_EternalHoe",
+    "english": "Enxada Eterna",
+    "source": "Pacotes VIP Awakening",
+    "sendable": true
+  },
+  "RF_EternalScythe": {
+    "prefab": "RF_EternalScythe",
+    "english": "Foice Eterna",
+    "source": "Pacotes VIP Awakening",
+    "sendable": true
+  },
+  "RF_GoldenHammer": {
+    "prefab": "RF_GoldenHammer",
+    "english": "Martelo Dourado",
+    "source": "Pacotes VIP Awakening",
+    "sendable": true
+  },
+  "PT_PackedPortal_portal_wood": {
+    "prefab": "PT_PackedPortal_portal_wood",
+    "english": "Portal Embalado",
+    "source": "Pacotes VIP Awakening",
+    "sendable": true
+  },
+  "RF_ChestSeal": {
+    "prefab": "RF_ChestSeal",
+    "english": "Selo do Baú",
+    "source": "Pacotes VIP Awakening",
+    "sendable": true
+  },
+  "PT_PackedShip_Karve": {
+    "prefab": "PT_PackedShip_Karve",
+    "english": "Karve Embalado",
+    "source": "Pacotes VIP Awakening",
+    "sendable": true
+  },
+  "Ring_Glitnir_Boar": {
+    "prefab": "Ring_Glitnir_Boar",
+    "english": "Anel de montaria: Javali",
+    "source": "Pacotes VIP Awakening",
+    "sendable": true
+  },
+  "Ring_Glitnir_Fenris": {
+    "prefab": "Ring_Glitnir_Fenris",
+    "english": "Anel de montaria: Fenris",
+    "source": "Pacotes VIP Awakening",
+    "sendable": true
+  },
+  "Ring_Glitnir_Lox2": {
+    "prefab": "Ring_Glitnir_Lox2",
+    "english": "Anel de montaria: Lox de Gelo",
+    "source": "Pacotes VIP Awakening",
+    "sendable": true
+  },
   "ArmorAshenExileChest_DO": {
     "prefab": "ArmorAshenExileChest_DO",
     "source": "Dreanegade-Hunter_Legacy",
@@ -1086,6 +1146,7 @@
   },
   "GlitnirCoin": {
     "prefab": "GlitnirCoin",
+    "english": "Moedas Glitnir",
     "source": "Glitnir Extras",
     "sendable": true
   },

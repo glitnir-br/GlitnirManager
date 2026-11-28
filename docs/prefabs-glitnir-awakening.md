@@ -1758,3 +1758,18 @@ Esta seção usa o catálogo de itens do jogo base disponível no projeto, filtr
 - `YggdrasilPorridge`
 - `YggdrasilWood`
 - `YmirRemains`
+
+## Pacotes VIP Awakening (10)
+
+Códigos adicionais informados pelo administrador para as entregas VIP, ainda não validados no servidor. GlitnirCoin já consta no grupo Glitnir Extras.
+
+- `RF_EternalCultivator`
+- `RF_EternalHoe`
+- `RF_EternalScythe`
+- `RF_GoldenHammer`
+- `PT_PackedPortal_portal_wood`
+- `RF_ChestSeal`
+- `PT_PackedShip_Karve`
+- `Ring_Glitnir_Boar`
+- `Ring_Glitnir_Fenris`
+- `Ring_Glitnir_Lox2`

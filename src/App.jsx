@@ -76,11 +76,11 @@ const AuthenticatedApp = () => {
         <Route path="/" element={<PagePermissionGuard page="dashboard"><Dashboard /></PagePermissionGuard>} />
         <Route path="/servidores" element={<PagePermissionGuard page="servidores"><Servidores /></PagePermissionGuard>} />
         <Route path="/rcon" element={<PagePermissionGuard page="rcon"><Rcon /></PagePermissionGuard>} />
-        <Route path="/rcon-testes" element={<PagePermissionGuard page="rcon_testes"><Rcon testMode /></PagePermissionGuard>} />
         <Route path="/jogadores" element={<PagePermissionGuard page="jogadores"><Jogadores /></PagePermissionGuard>} />
         <Route path="/territorios" element={<PagePermissionGuard page="territorios"><Territorios /></PagePermissionGuard>} />
-        <Route path="/vip-deliveries" element={<PagePermissionGuard page="vip_deliveries"><VipDeliveries /></PagePermissionGuard>} />
-        <Route path="/mods" element={<Navigate to="/vip-deliveries" replace />} />
+        <Route path="/doacoes" element={<PagePermissionGuard page="donation_deliveries"><VipDeliveries /></PagePermissionGuard>} />
+        <Route path="/vip-deliveries" element={<Navigate to="/doacoes" replace />} />
+        <Route path="/mods" element={<Navigate to="/doacoes" replace />} />
         <Route path="/players" element={<Navigate to="/jogadores" replace />} />
         <Route path="/financeiro" element={<PagePermissionGuard page="financeiro"><Financeiro /></PagePermissionGuard>} />
         <Route path="/financas" element={<Navigate to="/financeiro" replace />} />

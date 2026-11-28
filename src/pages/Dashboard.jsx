@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { isVipDonation } from '@/lib/donations';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { format, isSameMonth, subMonths } from 'date-fns';
 import {
@@ -183,7 +184,7 @@ export default function Dashboard() {
   const activePlayers = whitelistPlayers.filter((player) => player.status === 'ativo');
   const playersWithoutCharacter = whitelistPlayers.filter((player) => !hasCharacter(player));
   const playersWithoutGuild = whitelistPlayers.filter((player) => !player.guilda);
-  const pendingDonations = financas.filter((finance) => !finance.moeda_enviada);
+  const pendingDonations = financas.filter((finance) => (finance.donation_delivery_id || !isVipDonation(finance)) && !finance.moeda_enviada);
   const uniqueBannedPlayers = new Set(
     banidos.filter((item) => item.na_banlist !== false).map(steamKey),
   ).size;

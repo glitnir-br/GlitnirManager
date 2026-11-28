@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { PGlite } from '@electric-sql/pglite';
+import { vipItems } from '../src/lib/vipPackages.js';
+import { DEFAULT_DONATION_OPTIONS } from '../src/lib/donationOptions.js';
 
 const migrations = [
   '20260929_000001_glitnir_schema.sql', '20260929_000002_authenticated_policies.sql',
@@ -15,6 +17,8 @@ const migrations = [
   '20261112_000028_safe_data_reset.sql', '20261112_000029_security_hardening.sql',
   '20261112_000030_safe_sync_deliveries.sql', '20261112_000031_mod_comparison.sql', '20261112_000032_mod_background_job.sql',
   '20261022_000028_optional_item_delivery_quality.sql', '20261127_000040_vip_deliveries.sql',
+  '20261128_000041_remove_test_rcon.sql',
+  '20261012_000005_player_whitelist_sync.sql', '20261128_000042_donation_deliveries.sql',
 ];
 
 async function database() {
@@ -45,8 +49,9 @@ async function login(db, email) {
 
 test('perfis principais e usuários bloqueados são protegidos; acesso financeiro respeita permissões', async (t) => {
   const db = await database(); t.after(() => db.close());
-  assert.equal((await db.query("select allowed from public.role_permissions where role_key='administrador' and page_key='vip_deliveries'")).rows[0].allowed, true);
+  assert.equal((await db.query("select allowed from public.role_permissions where role_key='administrador' and page_key='donation_deliveries'")).rows[0].allowed, true);
   assert.equal((await db.query("select * from public.role_permissions where page_key='mods'")).rows.length, 0);
+  assert.equal((await db.query("select * from public.role_permissions where page_key='rcon_testes'")).rows.length, 0);
   await login(db, 'admin@example.test');
   await assert.rejects(db.exec("update public.user_profiles set role='adm_principal' where email='admin@example.test'"));
   await assert.rejects(db.exec("insert into public.user_profiles(email,role,status) values ('new@example.test','adm_principal','ativo')"));
@@ -88,6 +93,59 @@ test('substituição do inventário reverte em caso de erro', async (t) => {
   await db.exec("insert into public.server_files(category,path,is_directory,size,servers) values ('plugins','antigo',false,1,array['server_1'])");
   await assert.rejects(db.query('select public.replace_server_file_inventory($1,$2)', ['plugins', JSON.stringify([{ path: null, is_directory: false, size: 1, servers: [] }])]));
   assert.equal((await db.query('select path from public.server_files')).rows[0].path, 'antigo');
+});
+
+test('doação e financeiro são atômicos, idempotentes e acompanham a entrega real', async (t) => {
+  const db = await database(); t.after(() => db.close());
+  const player = (await db.query("insert into public.players(nick,steamid,server) values('João','76561198000000001','server_1') returning id")).rows[0].id;
+  const option = (await db.query("insert into public.gc_tabelas(reais,gc,server) values(27.50,9,'server_1') returning id")).rows[0].id;
+  const create = (id, key, gcOption, items, mount = null) => db.query('select public.create_donation_delivery($1,$2,$3,$4,$5,$6,$7,$8) as id', [id, player, 'server_1', key, mount, gcOption, JSON.stringify(items), 'admin@example.test']);
+  const normalId = '10000000-0000-0000-0000-000000000001';
+  await create(normalId, 'coins', option, [{ prefab: 'Cheat', quantity: 999 }]);
+  await create(normalId, 'coins', option, []);
+  let rows = (await db.query('select * from public.financas where donation_delivery_id=$1', [normalId])).rows;
+  assert.equal(rows.length, 1);
+  assert.equal(Number(rows[0].valor), 27.5);
+  assert.equal(rows[0].gc, '9');
+  assert.equal(rows[0].moeda_enviada, false);
+  assert.deepEqual((await db.query('select items from public.vip_package_deliveries where id=$1',[normalId])).rows[0].items, [{ prefab: 'GlitnirCoin', name: 'Moedas Glitnir', quantity: 9 }]);
+  const badId = '10000000-0000-0000-0000-000000000002';
+  await assert.rejects(create(badId, 'coins', 'default_0', []));
+  assert.equal((await db.query('select id from public.vip_package_deliveries where id=$1',[badId])).rows.length, 0);
+  const vipId = '10000000-0000-0000-0000-000000000003';
+  await create(vipId, 'midgard', null, vipItems('midgard'));
+  assert.equal(Number((await db.query('select valor from public.financas where donation_delivery_id=$1',[vipId])).rows[0].valor),19.9);
+  await db.exec('alter table public.financas add constraint test_reject_value check(valor<>59.90)');
+  const rollbackId = '10000000-0000-0000-0000-000000000005';
+  await assert.rejects(create(rollbackId, 'valhalla', null, vipItems('valhalla')));
+  assert.equal((await db.query('select id from public.vip_package_deliveries where id=$1',[rollbackId])).rows.length,0);
+  await db.exec('alter table public.financas drop constraint test_reject_value');
+  for (const [key,price,mount] of [['asgard',39.9,null],['valhalla',59.9,null],['ragnarok',100,'Ring_Glitnir_Fenris']]) {
+    const id=(await db.query('select gen_random_uuid() as id')).rows[0].id;
+    await create(id,key,null,vipItems(key,mount),mount);
+    assert.equal(Number((await db.query('select valor from public.financas where donation_delivery_id=$1',[id])).rows[0].valor),price);
+  }
+  const insert = `insert into public.player_item_deliveries(operation_key,vip_delivery_id,steamid,character_name,server,friendly_name,prefab,quantity,status,command,created_by)
+    values(gen_random_uuid(),$1,'76561198000000001','João','server_1',$2,$2,$3,$4,'comando','admin') returning id`;
+  const itemId = (await db.query(insert,[normalId,'GlitnirCoin',9,'resultado_incerto'])).rows[0].id;
+  assert.equal((await db.query('select moeda_enviada from public.financas where donation_delivery_id=$1',[normalId])).rows[0].moeda_enviada,false);
+  await db.query("update public.player_item_deliveries set status='verificada_entregue' where id=$1",[itemId]);
+  assert.equal((await db.query('select moeda_enviada from public.financas where donation_delivery_id=$1',[normalId])).rows[0].moeda_enviada,true);
+  const items=vipItems('midgard');
+  for (const item of items.slice(0,-1)) await db.query(insert,[vipId,item.prefab,item.quantity,'entregue']);
+  assert.equal((await db.query('select moeda_enviada from public.financas where donation_delivery_id=$1',[vipId])).rows[0].moeda_enviada,false);
+  await db.query(insert,[vipId,'GlitnirCoin',3,'entregue']);
+  assert.equal((await db.query('select moeda_enviada from public.financas where donation_delivery_id=$1',[vipId])).rows[0].moeda_enviada,true);
+  await db.exec('delete from public.gc_tabelas');
+  for (const option of DEFAULT_DONATION_OPTIONS) {
+    const id=(await db.query('select gen_random_uuid() as id')).rows[0].id;
+    await create(id,'coins',option.id,[]);
+    const finance=(await db.query('select valor,gc from public.financas where donation_delivery_id=$1',[id])).rows[0];
+    assert.equal(Number(finance.valor),option.reais);
+    assert.equal(Number(finance.gc),option.gc);
+  }
+  await login(db,'admin@example.test');
+  await assert.rejects(create('10000000-0000-0000-0000-000000000004','coins',option,[]), { code: '42501' });
 });
 
 test('somente um envio não conferido por jogador e prefab é permitido', async (t) => {

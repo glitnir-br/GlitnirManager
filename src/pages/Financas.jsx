@@ -1,4 +1,7 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { usePermissions } from '@/lib/PermissionsContext';
+import { DEFAULT_DONATION_OPTIONS } from '@/lib/donationOptions';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { format, isSameMonth, isSameYear, isToday, parseISO, subDays } from 'date-fns';
 import {
@@ -33,6 +36,8 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { cn } from '@/lib/utils';
+import { VIP_PACKAGES } from '@/lib/vipPackages';
+import { isVipDonation, donationPackageKey, donationDetails } from '@/lib/donations';
 
 const localDateTimeNow = () => {
   const now = new Date();
@@ -50,6 +55,9 @@ const emptyForm = () => ({
   valorOption: '',
   server: '',
   observacao: '',
+  donationType: 'coins',
+  packageKey: '',
+  legacyPackageName: '',
 });
 
 const formatDate = (dateStr) => {
@@ -80,6 +88,7 @@ const playerCharacters = (player) => {
 const playerName = (player) => playerCharacters(player).join(', ') || 'Sem personagem';
 
 export default function Financas({ embedded = false }) {
+  const { hasPage } = usePermissions();
   const queryClient = useQueryClient();
   const [dialogOpen, setDialogOpen] = useState(false);
   const [playerPickerOpen, setPlayerPickerOpen] = useState(false);
@@ -90,6 +99,8 @@ export default function Financas({ embedded = false }) {
   const [filterGc, setFilterGc] = useState('');
   const [filterEnvio, setFilterEnvio] = useState('todos');
   const [filterData, setFilterData] = useState('todos');
+  const [filterType, setFilterType] = useState('todos');
+  const [filterOrigin, setFilterOrigin] = useState('todos');
   const [page, setPage] = useState(1);
   const pageSize = 15;
 
@@ -100,13 +111,7 @@ export default function Financas({ embedded = false }) {
 
   const gcTabelaDisplay = gcTabela.length
     ? [...gcTabela].sort((a, b) => (a.ordem || 0) - (b.ordem || 0))
-    : [
-        { reais: 15, gc: 4 },
-        { reais: 35, gc: 10 },
-        { reais: 50, gc: 18 },
-        { reais: 100, gc: 40 },
-        { reais: 250, gc: 120 },
-      ];
+    : DEFAULT_DONATION_OPTIONS;
 
   const { data: players = [], isLoading: playersLoading } = useQuery({
     queryKey: ['players', 'whitelist', 'all'],
@@ -144,9 +149,11 @@ export default function Financas({ embedded = false }) {
     setPlayerPickerOpen(false);
     setEditingId(null);
     setForm(emptyForm());
+    createMutation.reset();
+    updateMutation.reset();
   };
 
-  const donationPayload = ({ valorOption: _valorOption, ...data }) => ({
+  const donationPayload = ({ valorOption: _valorOption, donationType, packageKey, legacyPackageName, ...data }) => ({
     ...data,
     data: data.data ? new Date(data.data).toISOString() : new Date().toISOString(),
     player_id: data.player_id || null,
@@ -154,14 +161,12 @@ export default function Financas({ embedded = false }) {
     personagem: data.personagem || null,
     nick: data.personagem || null,
     server: data.server || null,
-    valor: Number(data.valor) || 0,
-    gc: String(data.gc ?? ''),
+    ...donationDetails({ ...data, donationType, packageKey, legacyPackageName }),
   });
 
   const createMutation = useMutation({
     mutationFn: (data) => base44.entities.Financa.create({
       ...donationPayload(data),
-      data: new Date().toISOString(),
     }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['financas'] });
@@ -238,6 +243,9 @@ export default function Financas({ embedded = false }) {
         ? (playerName(matchingPlayer) === 'Sem personagem' ? '' : playerName(matchingPlayer))
         : finance.personagem || finance.nick || '',
       valor: String(finance.valor ?? ''),
+      donationType: isVipDonation(finance) ? (donationPackageKey(finance) ? 'vip' : 'legacy_vip') : 'coins',
+      packageKey: donationPackageKey(finance),
+      legacyPackageName: finance.nome || 'Pacote VIP anterior',
       gc: String(finance.gc ?? ''),
       observacao: finance.observacao || '',
       server: finance.server || '',
@@ -250,8 +258,9 @@ export default function Financas({ embedded = false }) {
   };
 
   const total = financas.reduce((sum, finance) => sum + Number(finance.valor || 0), 0);
-  const vipFinancas = financas.filter((finance) => finance.vip_delivery_id || finance.categoria === 'VIP' || finance.tipo === 'VIP');
+  const vipFinancas = financas.filter(isVipDonation);
   const vipTotal = vipFinancas.reduce((sum, finance) => sum + Number(finance.valor || 0), 0);
+  const pendingDeliveries = financas.filter((finance) => (finance.donation_delivery_id || !isVipDonation(finance)) && !finance.moeda_enviada).length;
   const filtered = financas.filter((finance) => {
     const date = parseISO(finance.data || finance.created_date || new Date().toISOString());
     const identity = `${finance.personagem || finance.nick || ''} ${finance.steamid || ''}`.toLowerCase();
@@ -263,15 +272,17 @@ export default function Financas({ embedded = false }) {
       || (filterData === 'mes_anterior' && isSameMonth(date, subDays(new Date(), new Date().getDate())))
       || (filterData === 'ano_atual' && isSameYear(date, new Date()));
     return (
+      (filterType === 'todos' || (filterType === 'vip' ? isVipDonation(finance) : !isVipDonation(finance))) &&
+      (filterOrigin === 'todos' || (filterOrigin === 'automatic' ? Boolean(finance.donation_delivery_id) : !finance.donation_delivery_id)) &&
       (!filterPlayer || identity.includes(filterPlayer.toLowerCase())) &&
       (!filterValor || String(finance.valor || '').includes(filterValor)) &&
       (!filterGc || String(finance.gc || '').toLowerCase().includes(filterGc.toLowerCase())) &&
-      (filterEnvio === 'todos' || (filterEnvio === 'enviado' ? finance.moeda_enviada : !finance.moeda_enviada)) &&
+      (filterEnvio === 'todos' || ((finance.donation_delivery_id || !isVipDonation(finance)) && (filterEnvio === 'enviado' ? finance.moeda_enviada : !finance.moeda_enviada))) &&
       matchesPeriod
     );
   });
 
-  const hasFilters = filterPlayer || filterValor || filterGc || filterEnvio !== 'todos' || filterData !== 'todos';
+  const hasFilters = filterPlayer || filterValor || filterGc || filterEnvio !== 'todos' || filterData !== 'todos' || filterType !== 'todos' || filterOrigin !== 'todos';
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const paginated = filtered.slice((page - 1) * pageSize, page * pageSize);
   const clearFilters = () => {
@@ -280,8 +291,12 @@ export default function Financas({ embedded = false }) {
     setFilterGc('');
     setFilterEnvio('todos');
     setFilterData('todos');
+    setFilterType('todos');
+    setFilterOrigin('todos');
     setPage(1);
   };
+  useEffect(() => { setPage(1); }, [filterPlayer, filterValor, filterGc, filterEnvio, filterData, filterType, filterOrigin]);
+  useEffect(() => { setPage((current) => Math.min(current, totalPages)); }, [totalPages]);
 
   if (playersLoading || financesLoading) {
     return (
@@ -299,32 +314,30 @@ export default function Financas({ embedded = false }) {
             <div>
               {!embedded && <h1 className="text-2xl font-bold text-foreground md:text-3xl">Doações</h1>}
               <p className="mt-1 text-sm text-muted-foreground">
-                Total:{' '}
-                <span className="font-mono font-semibold text-green-400">R$ {formatMoney(total)}</span>
+                Doações recebidas, origem dos lançamentos e acompanhamento das entregas.
               </p>
             </div>
-            <Button onClick={() => setDialogOpen(true)} className="bg-primary hover:bg-primary/90">
-              <Plus className="mr-2 h-4 w-4" /> Nova doação
-            </Button>
+            <div className="flex flex-wrap gap-2">{hasPage('donation_deliveries') && <Button asChild variant="outline"><Link to="/doacoes">Registrar e entregar doação</Link></Button>}<Button onClick={() => setDialogOpen(true)} className="bg-primary hover:bg-primary/90"><Plus className="mr-2 h-4 w-4" />Doação avulsa</Button></div>
           </div>
 
-          <div className="grid gap-3 sm:grid-cols-3">
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
             <div className="rounded-xl border border-border bg-secondary/40 p-4">
-              <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Receita total</p>
+              <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Total de doações</p>
               <p className="mt-2 font-mono text-2xl font-bold text-green-400">R$ {formatMoney(total)}</p>
             </div>
+            <div className="rounded-xl border border-border bg-secondary/40 p-4"><p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Doações normais</p><p className="mt-2 font-mono text-2xl font-bold">R$ {formatMoney(total - vipTotal)}</p><p className="text-xs text-muted-foreground">{financas.length - vipFinancas.length} lançamentos</p></div>
             <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4">
               <p className="text-xs font-semibold uppercase tracking-wider text-amber-300">Recebido por VIP</p>
               <p className="mt-2 font-mono text-2xl font-bold text-amber-300">R$ {formatMoney(vipTotal)}</p>
             </div>
             <div className="rounded-xl border border-border bg-secondary/40 p-4">
-              <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Vendas VIP</p>
-              <p className="mt-2 text-2xl font-bold">{vipFinancas.length}</p>
-              <p className="text-xs text-muted-foreground">Ticket médio R$ {formatMoney(vipFinancas.length ? vipTotal / vipFinancas.length : 0)}</p>
+              <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Entregas pendentes</p>
+              <p className="mt-2 text-2xl font-bold">{pendingDeliveries}</p>
+              <p className="text-xs text-muted-foreground">Recebimentos registrados, entrega ainda não concluída</p>
             </div>
           </div>
 
-          <div className="max-w-xs rounded-xl border border-border bg-secondary/40 p-4">
+          <details className="rounded-xl border border-border bg-secondary/40 p-4"><summary className="cursor-pointer text-sm font-semibold">Consultar valores das doações</summary><div className="mt-4 grid gap-6 sm:grid-cols-2"><div>
             <div className="mb-3 flex items-center gap-2">
               <DollarSign className="h-4 w-4 text-primary" />
               <span className="text-sm font-semibold text-foreground">Tabela de Moeda Glitnir</span>
@@ -345,7 +358,7 @@ export default function Financas({ embedded = false }) {
                 ))}
               </tbody>
             </table>
-          </div>
+          </div><div><p className="mb-3 text-sm font-semibold">Pacotes VIP</p>{Object.values(VIP_PACKAGES).map((pack) => <div key={pack.name} className="flex justify-between border-b border-border/50 py-2 text-sm"><span>{pack.name}</span><span className="font-mono">R$ {formatMoney(pack.price)}</span></div>)}</div></div></details>
 
           <div className="space-y-3 rounded-xl border border-border bg-secondary/40 p-4">
             <div className="flex items-center justify-between">
@@ -358,7 +371,9 @@ export default function Financas({ embedded = false }) {
                 </Button>
               )}
             </div>
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+              <div className="space-y-1"><Label className="text-xs text-muted-foreground">Origem</Label><Select value={filterOrigin} onValueChange={setFilterOrigin}><SelectTrigger className="h-8 bg-secondary text-sm"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="todos">Todas as origens</SelectItem><SelectItem value="automatic">Tela Doações</SelectItem><SelectItem value="manual">Cadastro avulso</SelectItem></SelectContent></Select></div>
+              <div className="space-y-1"><Label className="text-xs text-muted-foreground">Tipo de doação</Label><Select value={filterType} onValueChange={(value) => { setFilterType(value); setPage(1); }}><SelectTrigger className="h-8 bg-secondary text-sm"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="todos">Todas as doações</SelectItem><SelectItem value="coins">Moedas Glitnir</SelectItem><SelectItem value="vip">Pacotes VIP</SelectItem></SelectContent></Select></div>
               <div className="space-y-1">
                 <Label className="text-xs text-muted-foreground">Personagem ou Steam ID</Label>
                 <Input placeholder="Buscar player..." value={filterPlayer} onChange={(event) => setFilterPlayer(event.target.value)} className="h-8 bg-secondary text-sm" />
@@ -400,6 +415,7 @@ export default function Financas({ embedded = false }) {
             </div>
           </div>
 
+          <div className="flex flex-wrap justify-between gap-2 text-sm text-muted-foreground"><span>{filtered.length} lançamentos encontrados</span><span>Total filtrado: <strong className="text-foreground">R$ {formatMoney(filtered.reduce((sum, row) => sum + Number(row.valor || 0), 0))}</strong></span></div>
           <div className="overflow-x-auto rounded-xl border border-border">
             <Table>
               <TableHeader>
@@ -407,6 +423,8 @@ export default function Financas({ embedded = false }) {
                   <TableHead>Data</TableHead>
                   <TableHead>Personagem</TableHead>
                   <TableHead>Steam ID</TableHead>
+                  <TableHead>Doação</TableHead>
+                  <TableHead>Origem</TableHead>
                   <TableHead>Observação</TableHead>
                   <TableHead>Servidor</TableHead>
                   <TableHead>Valor</TableHead>
@@ -417,18 +435,20 @@ export default function Financas({ embedded = false }) {
               </TableHeader>
               <TableBody>
                 {!filtered.length ? (
-                  <TableRow><TableCell colSpan={9} className="py-12 text-center text-muted-foreground">Nenhuma doação encontrada</TableCell></TableRow>
+                  <TableRow><TableCell colSpan={11} className="py-12 text-center text-muted-foreground">Nenhuma doação encontrada</TableCell></TableRow>
                 ) : paginated.map((finance) => (
                   <TableRow key={finance.id} className="hover:bg-secondary/30">
                     <TableCell className="text-muted-foreground">{formatDate(finance.data || finance.created_date)}</TableCell>
                     <TableCell className="font-medium text-foreground">{finance.personagem || finance.nick || (!finance.player_id ? <span className="text-yellow-400">Aguardando vínculo</span> : '-')}</TableCell>
                     <TableCell className="font-mono text-xs text-muted-foreground">{finance.steamid || '-'}</TableCell>
+                    <TableCell>{isVipDonation(finance) ? <span className="font-semibold text-amber-300">VIP · {finance.nome || 'Pacote anterior'}</span> : 'Moedas Glitnir'}</TableCell>
+                    <TableCell className="text-xs text-muted-foreground">{finance.donation_delivery_id ? 'Tela Doações' : finance.vip_delivery_id ? 'VIP anterior' : 'Avulsa'}</TableCell>
                     <TableCell className="max-w-56 truncate text-muted-foreground" title={finance.observacao || ''}>{finance.observacao || '-'}</TableCell>
                     <TableCell>{finance.server === 'server_1' ? <span className="rounded-full border border-blue-500/40 bg-blue-500/15 px-2 py-1 text-xs font-semibold text-blue-300">Server 1</span> : finance.server === 'server_2' ? <span className="rounded-full border border-violet-500/40 bg-violet-500/15 px-2 py-1 text-xs font-semibold text-violet-300">Server 2</span> : <span className="text-muted-foreground">-</span>}</TableCell>
                     <TableCell className="font-mono font-semibold text-green-400">R$ {formatMoney(finance.valor)}</TableCell>
                     <TableCell className="font-mono text-muted-foreground">{finance.gc || '-'}</TableCell>
                     <TableCell>
-                      <Button
+                      {finance.donation_delivery_id ? <span className={cn('text-xs font-semibold', finance.moeda_enviada ? 'text-green-400' : 'text-amber-300')}>{finance.moeda_enviada ? 'Entregue' : 'Pendente · tela Doações'}</span> : isVipDonation(finance) ? <span className="text-xs text-muted-foreground">Cadastro avulso</span> : <Button
                         type="button"
                         size="sm"
                         variant={finance.moeda_enviada ? 'default' : 'outline'}
@@ -438,14 +458,14 @@ export default function Financas({ embedded = false }) {
                       >
                         {finance.moeda_enviada ? <CheckCircle2 className="h-4 w-4" /> : <Clock3 className="h-4 w-4" />}
                         {finance.moeda_enviada ? 'Enviado' : 'Não enviado'}
-                      </Button>
+                      </Button>}
                     </TableCell>
                     <TableCell>
                       <div className="flex gap-1">
-                        <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => openEdit(finance)}>
+                        <Button variant="ghost" size="icon" className="h-8 w-8" disabled={Boolean(finance.donation_delivery_id)} title={finance.donation_delivery_id ? 'Registro automático da tela Doações' : 'Editar doação'} onClick={() => openEdit(finance)}>
                           <Pencil className="h-4 w-4 text-muted-foreground" />
                         </Button>
-                        {!finance.vip_delivery_id && <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => deleteMutation.mutate(finance)}>
+                        {!finance.vip_delivery_id && !finance.donation_delivery_id && <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => deleteMutation.mutate(finance)}>
                           <Trash2 className="h-4 w-4 text-red-400" />
                         </Button>}
                       </div>
@@ -458,16 +478,20 @@ export default function Financas({ embedded = false }) {
           {filtered.length > pageSize && <div className="flex items-center justify-between"><span className="text-sm text-muted-foreground">Página {page} de {totalPages} · {filtered.length} doações</span><div className="flex gap-2"><Button variant="outline" size="sm" disabled={page === 1} onClick={() => setPage((current) => current - 1)}>Anterior</Button><Button variant="outline" size="sm" disabled={page === totalPages} onClick={() => setPage((current) => current + 1)}>Próxima</Button></div></div>}
 
           <Dialog open={dialogOpen} onOpenChange={(open) => (open ? setDialogOpen(true) : closeDialog())}>
-            <DialogContent className="max-w-md border-border bg-card">
-              <DialogHeader><DialogTitle>{editingId ? 'Editar doação' : 'Nova doação'}</DialogTitle></DialogHeader>
+            <DialogContent className="max-h-[90vh] max-w-md overflow-y-auto border-border bg-card">
+              <DialogHeader><DialogTitle>{editingId ? 'Editar doação avulsa' : 'Doação avulsa'}</DialogTitle></DialogHeader>
+              <p className="text-sm text-muted-foreground">Registra apenas o recebimento no Financeiro. Nenhum item será enviado ao jogador.</p>
               <div className="space-y-4 py-2">
+                <div className="space-y-2"><Label>Tipo de doação</Label><Select value={form.donationType} disabled={Boolean(editingId)} onValueChange={(value) => setForm((current) => ({ ...current, donationType: value, packageKey: '', valor: '', gc: '', valorOption: '' }))}><SelectTrigger className="bg-secondary"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="coins">Moedas Glitnir</SelectItem><SelectItem value="vip">Pacote VIP</SelectItem>{form.donationType === 'legacy_vip' && <SelectItem value="legacy_vip">VIP · {form.legacyPackageName}</SelectItem>}</SelectContent></Select></div>
+                {form.donationType === 'vip' && <div className="space-y-2"><Label>Pacote VIP *</Label><Select value={form.packageKey} onValueChange={(value) => setForm((current) => ({ ...current, packageKey: value, valor: String(VIP_PACKAGES[value].price), gc: String(VIP_PACKAGES[value].coins) }))}><SelectTrigger className="bg-secondary"><SelectValue placeholder="Selecione o pacote" /></SelectTrigger><SelectContent>{Object.entries(VIP_PACKAGES).map(([key, pack]) => <SelectItem key={key} value={key}>{pack.name} · R$ {formatMoney(pack.price)}</SelectItem>)}</SelectContent></Select></div>}
+                {form.donationType !== 'coins' && <div className="space-y-2"><Label>Valor recebido (R$) *</Label><Input type="number" min="0.01" step="0.01" value={form.valor} onChange={(event) => setForm((current) => ({ ...current, valor: event.target.value }))} className="bg-secondary" /><p className="text-xs text-muted-foreground">Doação referente ao pacote VIP. {form.gc ? `${form.gc} moedas já incluídas no pacote. ` : ''}Cadastro avulso: registra o recebimento, sem enviar itens.</p></div>}
                 <div className="space-y-2">
                   <Label>Personagem ou Steam ID <span className="font-normal text-muted-foreground">(opcional)</span></Label>
                   <Popover open={playerPickerOpen} onOpenChange={setPlayerPickerOpen}>
                     <PopoverTrigger asChild>
                       <Button variant="outline" role="combobox" className="h-auto min-h-10 w-full justify-between bg-secondary text-left font-normal">
-                        <span className={cn('min-w-0 truncate', !form.player_id && 'text-muted-foreground')}>
-                          {form.player_id ? `${form.personagem || 'Sem personagem'} — ${form.steamid}` : 'Buscar por personagem ou Steam ID'}
+                        <span className={cn('min-w-0 truncate', !form.steamid && 'text-muted-foreground')}>
+                          {form.steamid ? `${form.personagem || 'Sem personagem'} — ${form.steamid}` : 'Buscar por personagem ou Steam ID'}
                         </span>
                         <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
                       </Button>
@@ -497,7 +521,7 @@ export default function Financas({ embedded = false }) {
                     </PopoverContent>
                   </Popover>
                 </div>
-                {!form.player_id && <div className="space-y-2"><Label>Observação <span className="font-normal text-muted-foreground">(opcional)</span></Label><Input value={form.observacao} onChange={(event) => setForm((current) => ({ ...current, observacao: event.target.value }))} placeholder="Ex: Doação recebida, aguardando entrada no servidor" className="bg-secondary" /></div>}
+                <div className="space-y-2"><Label>Observação <span className="font-normal text-muted-foreground">(opcional)</span></Label><Input value={form.observacao} onChange={(event) => setForm((current) => ({ ...current, observacao: event.target.value }))} placeholder="Informações sobre a doação" className="bg-secondary" /></div>
                 <div className="space-y-2">
                   <Label>Servidor <span className="font-normal text-muted-foreground">(opcional)</span></Label>
                   <Select value={form.server || 'nao_informado'} onValueChange={(value) => setForm((current) => ({ ...current, server: value === 'nao_informado' ? '' : value }))}>
@@ -505,7 +529,7 @@ export default function Financas({ embedded = false }) {
                     <SelectContent><SelectItem value="nao_informado">Não informado</SelectItem><SelectItem value="server_1">Server 1</SelectItem><SelectItem value="server_2">Server 2</SelectItem></SelectContent>
                   </Select>
                 </div>
-                <div className="space-y-2">
+                {form.donationType === 'coins' && <div className="space-y-2">
                   <Label>Valor e Moeda Glitnir *</Label>
                   <Select value={form.valorOption} onValueChange={selectValue}>
                     <SelectTrigger className="bg-secondary"><SelectValue placeholder="Selecione um valor" /></SelectTrigger>
@@ -518,8 +542,8 @@ export default function Financas({ embedded = false }) {
                       <SelectItem value="custom">Valor personalizado</SelectItem>
                     </SelectContent>
                   </Select>
-                </div>
-                {form.valorOption === 'custom' && (
+                </div>}
+                {form.donationType === 'coins' && form.valorOption === 'custom' && (
                   <div className="grid grid-cols-2 gap-4">
                     <div className="space-y-2">
                       <Label>Valor (R$) *</Label>
@@ -531,18 +555,19 @@ export default function Financas({ embedded = false }) {
                     </div>
                   </div>
                 )}
-                {form.valorOption && form.valorOption !== 'custom' && (
+                {form.donationType === 'coins' && form.valorOption && form.valorOption !== 'custom' && (
                   <div className="grid grid-cols-2 gap-4 rounded-lg border border-border bg-secondary/40 p-3 text-sm">
                     <div><span className="text-muted-foreground">Valor</span><div className="font-mono font-semibold text-green-400">R$ {formatMoney(form.valor)}</div></div>
                     <div><span className="text-muted-foreground">Moeda Glitnir</span><div className="font-mono font-semibold text-primary">{form.gc}</div></div>
                   </div>
                 )}
               </div>
+              {(createMutation.error || updateMutation.error) && <p role="alert" className="text-sm text-destructive">{(createMutation.error || updateMutation.error).message}</p>}
               <DialogFooter>
                 <Button variant="outline" onClick={closeDialog}>Cancelar</Button>
                 <Button
                   onClick={() => editingId ? updateMutation.mutate({ id: editingId, data: form }) : createMutation.mutate(form)}
-                  disabled={!form.valor || !form.gc || createMutation.isPending || updateMutation.isPending}
+                  disabled={!Number.isFinite(Number(form.valor)) || Number(form.valor) <= 0 || (form.donationType === 'coins' && (form.gc === '' || !Number.isInteger(Number(form.gc)) || Number(form.gc) < 0)) || (form.donationType === 'vip' && !form.packageKey) || createMutation.isPending || updateMutation.isPending}
                   className="bg-primary hover:bg-primary/90"
                 >
                   Salvar

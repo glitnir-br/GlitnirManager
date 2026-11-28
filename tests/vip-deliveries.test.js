@@ -3,6 +3,17 @@ import assert from 'node:assert/strict';
 import net from 'node:net';
 import handler from '../api/vip-deliveries.js';
 import { vipItems, VIP_MOUNTS } from '../src/lib/vipPackages.js';
+import itemCatalog from '../src/data/awakening-item-catalog.json' with { type: 'json' };
+import { itemDisplayName } from '../src/lib/itemNames.js';
+
+test('todos os itens VIP estão disponíveis no catálogo para envio individual com nome legível', () => {
+  for (const mount of VIP_MOUNTS) {
+    for (const item of vipItems('ragnarok', mount.prefab)) {
+      assert.equal(itemCatalog[item.prefab]?.sendable, true, item.prefab);
+      assert.equal(itemDisplayName(itemCatalog[item.prefab]), item.name);
+    }
+  }
+});
 
 test('pacotes completos têm quantidades finais e Ragnarok exige exatamente um anel válido', () => {
   for (const [key, length, coins] of [['midgard', 4, 3], ['asgard', 6, 6], ['valhalla', 8, 10], ['ragnarok', 9, 15]]) {
@@ -33,11 +44,13 @@ test.beforeEach(() => {
     const body = init.body ? JSON.parse(init.body) : null;
     if (url.includes('/auth/v1/user')) return Response.json({ id: playerId, email: 'admin@example.test' });
     if (url.includes('/user_profiles')) return Response.json([{ role: 'administrador', status: 'ativo' }]);
-    if (url.includes('/role_permissions')) return Response.json([{ page_key: 'vip_deliveries', allowed: permission }]);
+    if (url.includes('/role_permissions')) return Response.json([{ page_key: 'donation_deliveries', allowed: permission }]);
+    if (url.includes('/rpc/create_donation_delivery')) { inserted = body; return Response.json(batchId); }
+    if (url.includes('/gc_tabelas')) return Response.json([{ id: playerId, reais: 25, gc: 8, ordem: 0 }]);
     if (url.includes('/players')) return Response.json([{ id: playerId, steamid: batch.steamid, nick: 'Jogador' }]);
     if (url.includes('/vip_package_deliveries')) {
       if (method === 'POST') { inserted = body; return duplicate ? Response.json({ code: '23505' }, { status: 409 }) : Response.json(body); }
-      return Response.json([batch]);
+      return url.includes('select=*&') ? Response.json([batch]) : Response.json({ ...batch, deliveries: [] });
     }
     if (url.includes('/player_item_deliveries')) {
       if (method === 'GET') return Response.json(previous ? [previous] : []);
@@ -61,13 +74,21 @@ test('API aplica permissão específica e valida montaria antes de registrar', a
   assert.equal((await request({ action: 'create', playerId, operationKey: batchId, packageKey: 'ragnarok', reference: 'pedido-1' })).statusCode, 400);
   assert.equal(inserted, null);
 });
-test('registro dispensa referência manual, usa lista do servidor e bloqueia operação duplicada', async () => {
+test('registro usa operação idempotente e ignora itens e valores enviados pelo cliente', async () => {
   const body = { action: 'create', playerId, operationKey: batchId, packageKey: 'asgard', items: [{ prefab: 'Cheat', quantity: 999 }] };
   assert.equal((await request(body)).statusCode, 200);
-  assert.deepEqual(inserted.items, vipItems('asgard'));
-  assert.equal(inserted.reference, batchId);
-  duplicate = true;
-  assert.equal((await request(body)).statusCode, 409);
+  assert.deepEqual(inserted.p_items, vipItems('asgard'));
+  assert.equal(inserted.p_id, batchId);
+  assert.equal(inserted.p_package_key, 'asgard');
+  assert.equal((await request(body)).statusCode, 200);
+});
+
+test('doações normais passam só a opção da tabela para registro e mostram opções existentes', async () => {
+  assert.equal((await request({ action: 'options' })).body.options[0].gc, 8);
+  assert.equal((await request({ action: 'create', playerId, operationKey: batchId, packageKey: 'coins', gcOption: playerId, quantity: 999, valor: 1 })).statusCode, 200);
+  assert.equal(inserted.p_gc_option, playerId);
+  assert.deepEqual(inserted.p_items, []);
+  assert.equal(inserted.valor, undefined);
 });
 test('itens entregues são idempotentes; resultados incertos e concorrência bloqueiam reenvio', async () => {
   previous = { id: playerId, status: 'entregue' };

@@ -10,6 +10,7 @@ import { Command, CommandInput, CommandList, CommandEmpty, CommandGroup, Command
 import { AlertDialog, AlertDialogContent, AlertDialogHeader, AlertDialogTitle, AlertDialogDescription, AlertDialogFooter, AlertDialogCancel, AlertDialogAction } from '@/components/ui/alert-dialog';
 import { Card } from '@/components/ui/card';
 import { Label } from '@/components/ui/label';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 
 async function api(body) {
   if (!supabase) throw new Error('A entrega exige conexão com o Supabase.');
@@ -31,11 +32,17 @@ export default function VipDeliveries() {
   const [confirmation, setConfirmation] = useState(null);
   const [packageKey, setPackageKey] = useState('midgard');
   const [mount, setMount] = useState('');
+  const [donationType, setDonationType] = useState('coins');
+  const [gcOption, setGcOption] = useState('');
   const [operationKey, setOperationKey] = useState(() => crypto.randomUUID());
   const [message, setMessage] = useState('');
   const { data: players = [], error: playersError } = useQuery({ queryKey: ['players', server], queryFn: () => base44.entities.Player.filter({ server }) });
   const { data, error, isLoading } = useQuery({ queryKey: ['vip-deliveries', server], queryFn: () => api({ action: 'list', server }), refetchInterval: 15000 });
-  const refresh = () => { client.invalidateQueries({ queryKey: ['vip-deliveries', server] }); client.invalidateQueries({ queryKey: ['item-deliveries', server] }); };
+  const { data: optionData, error: optionsError } = useQuery({ queryKey: ['donation-options'], queryFn: () => api({ action: 'options', server }) });
+  const options = optionData?.options || [];
+  const selectedOption = options.find((option) => option.id === gcOption);
+  const money = (value) => Number(value).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+  const refresh = () => { client.invalidateQueries({ queryKey: ['financas'] }); client.invalidateQueries({ queryKey: ['dashboard'] }); client.invalidateQueries({ queryKey: ['vip-deliveries', server] }); client.invalidateQueries({ queryKey: ['item-deliveries', server] }); };
   const send = useMutation({ mutationFn: async (batch) => {
     for (const item of batch.items) {
       const prior = batch.deliveries.find((row) => row.prefab === item.prefab);
@@ -44,25 +51,27 @@ export default function VipDeliveries() {
       await api({ action: 'send', server: batch.server, batchId: batch.id, prefab: item.prefab });
       refresh();
     }
-  }, onSuccess: () => setMessage('Pacote entregue pelo correio do jogo.'), onError: () => setMessage('Entrega interrompida. Confira os itens no histórico.'), onSettled: refresh });
+  }, onSuccess: () => setMessage('Doação entregue pelo correio do jogo.'), onError: () => setMessage('Entrega interrompida. O valor permanece registrado no Financeiro. Confira o histórico para retomar.'), onSettled: refresh });
   const create = useMutation({ mutationFn: async () => {
-    const { batch } = await api({ action: 'create', server, playerId, packageKey, mount: packageKey === 'ragnarok' ? mount : null, operationKey });
+    const { batch } = await api({ action: 'create', server, playerId, packageKey: donationType === 'coins' ? 'coins' : packageKey, gcOption, mount: donationType === 'vip' && packageKey === 'ragnarok' ? mount : null, operationKey });
     setOperationKey(crypto.randomUUID());
     setPlayerId('');
-    await send.mutateAsync({ ...batch, deliveries: [] });
+    await send.mutateAsync(batch);
   }, onSettled: refresh });
   const resolve = useMutation({ mutationFn: (body) => api({ action: 'resolve', ...body }), onSettled: refresh });
   const busy = create.isPending || send.isPending || resolve.isPending;
-  const preview = packageKey === 'ragnarok' && !mount ? [...VIP_PACKAGES.ragnarok.items, { prefab: 'ring', name: 'Um anel à escolha (selecione abaixo)', quantity: 1 }, { prefab: 'GlitnirCoin', name: 'Moedas Glitnir', quantity: 15 }] : vipItems(packageKey, packageKey === 'ragnarok' ? mount : null);
+  const preview = donationType === 'coins' ? (selectedOption ? [{ prefab: 'GlitnirCoin', name: 'Moedas Glitnir', quantity: selectedOption.gc }] : []) : packageKey === 'ragnarok' && !mount ? [...VIP_PACKAGES.ragnarok.items, { prefab: 'ring', name: 'Um anel à escolha (selecione abaixo)', quantity: 1 }, { prefab: 'GlitnirCoin', name: 'Moedas Glitnir', quantity: 15 }] : vipItems(packageKey, packageKey === 'ragnarok' ? mount : null);
   const selectedPlayer = players.find((player) => player.id === playerId);
   const playerLabel = (player) => `${player.personagens?.filter(Boolean)?.join(', ') || player.nick || 'Sem nome'} · ${player.steamid}`;
   const confirmSend = (batch) => {
     const player = batch || players.find((entry) => entry.id === playerId);
     if (!player || busy) return;
     const name = batch?.character_name || player.personagens?.filter(Boolean)?.join(', ') || player.nick || player.steamid;
-    const pack = VIP_PACKAGES[batch?.package_key || packageKey].name;
+    const normal = batch ? batch.package_key === 'coins' : donationType === 'coins';
+    const pack = normal ? 'doação de moedas' : VIP_PACKAGES[batch?.package_key || packageKey].name;
+    const amount = batch?.amount ?? (normal ? selectedOption?.reais : VIP_PACKAGES[packageKey].price);
     const targetServer = SERVERS.find((entry) => entry.value === (batch?.server || server))?.label;
-    setConfirmation({ title: 'Confirmar envio do pacote', description: `Enviar ${batch ? 'os itens pendentes do' : 'o'} pacote ${pack} para ${name} (${player.steamid}) no ${targetServer}?`, actionLabel: 'Confirmar envio', action: () => {
+    setConfirmation({ title: 'Confirmar doação', description: `${batch ? 'Retomar a entrega de' : 'Registrar no Financeiro e entregar'} ${pack}${amount != null ? ` (${money(amount)})` : ''} para ${name} (${player.steamid}) no ${targetServer}?`, actionLabel: 'Confirmar envio', action: () => {
       setMessage('');
       if (batch) send.mutate(batch); else create.mutate();
     } });
@@ -71,20 +80,21 @@ export default function VipDeliveries() {
     setConfirmation({ title: 'Confirmar conferência no jogo', description: `Você conferiu no jogo que ${row.friendly_name} ${resolution === 'verificada_entregue' ? 'foi entregue' : 'não foi entregue'} para ${batch.character_name}?`, actionLabel: 'Confirmar conferência', action: () => resolve.mutate({ server: batch.server, batchId: batch.id, prefab: row.prefab, resolution }) });
   };
   return <div className="space-y-6">
-    <div className="flex flex-wrap items-end justify-between gap-4"><div><h1 className="text-2xl font-bold">Entregas VIP</h1><p className="mt-1 text-sm text-muted-foreground">Glitnir Awakening · Entrega pelo correio do jogo.</p></div><div><Label htmlFor="vip-server">Servidor</Label><select id="vip-server" className={selectClass} disabled={busy} value={server} onChange={(event) => { setServer(event.target.value); setPlayerId(''); setMessage(''); }}>{SERVERS.map((entry) => <option key={entry.value} value={entry.value}>{entry.label}</option>)}</select></div></div>
-    <Card className="space-y-4 p-5"><h2 className="font-semibold">Nova entrega</h2><div className="grid gap-4 sm:grid-cols-2"><div className="min-w-0 space-y-2"><Label htmlFor="vip-player">Jogador</Label>
+    <div className="flex flex-wrap items-end justify-between gap-4"><div><h1 className="text-2xl font-bold">Doações</h1><p className="mt-1 text-sm text-muted-foreground">Doações normais e VIP com registro automático no Financeiro.</p></div><div><Label htmlFor="vip-server">Servidor</Label><select id="vip-server" className={selectClass} disabled={busy} value={server} onChange={(event) => { setServer(event.target.value); setPlayerId(''); setMessage(''); }}>{SERVERS.map((entry) => <option key={entry.value} value={entry.value}>{entry.label}</option>)}</select></div></div>
+    <Tabs value={donationType} onValueChange={(value) => { setDonationType(value); setMessage(''); }}><TabsList><TabsTrigger value="coins" disabled={busy}>Doações normais</TabsTrigger><TabsTrigger value="vip" disabled={busy}>Doações VIP</TabsTrigger></TabsList></Tabs>
+    <Card className="space-y-4 p-5"><h2 className="font-semibold">Nova doação</h2><div className="grid gap-4 sm:grid-cols-2"><div className="min-w-0 space-y-2"><Label htmlFor="vip-player">Jogador</Label>
       <Popover open={playerOpen} onOpenChange={setPlayerOpen}><PopoverTrigger asChild><Button id="vip-player" variant="outline" role="combobox" aria-expanded={playerOpen} aria-controls="vip-player-list" disabled={busy} className="w-full justify-between font-normal"><span className="truncate">{selectedPlayer ? playerLabel(selectedPlayer) : 'Buscar e selecionar jogador...'}</span><ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" /></Button></PopoverTrigger><PopoverContent align="start" className="w-[var(--radix-popover-trigger-width)] p-0"><Command><CommandInput placeholder="Nome, personagem ou Steam ID" aria-label="Buscar jogador" /><CommandList id="vip-player-list"><CommandEmpty>Nenhum jogador encontrado.</CommandEmpty><CommandGroup>{players.map((player) => <CommandItem key={player.id} value={`${player.id} ${player.nick || ''} ${player.personagens?.filter(Boolean)?.join(' ') || ''} ${player.steamid}`} onSelect={() => { setPlayerId(player.id); setPlayerOpen(false); }}><Check className={`mr-2 h-4 w-4 shrink-0 ${player.id === playerId ? 'opacity-100' : 'opacity-0'}`} /><span className="break-all">{playerLabel(player)}</span></CommandItem>)}</CommandGroup></CommandList></Command></PopoverContent></Popover>
-      </div><div className="space-y-2"><Label htmlFor="vip-package">Pacote completo</Label><select id="vip-package" className={selectClass} disabled={busy} value={packageKey} onChange={(event) => { setPackageKey(event.target.value); setMount(''); }}>{Object.entries(VIP_PACKAGES).map(([key, pack]) => <option key={key} value={key}>{pack.name}</option>)}</select></div></div>
-      {packageKey === 'ragnarok' && <div><Label htmlFor="vip-mount">Escolha uma única montaria</Label><select id="vip-mount" className={selectClass} value={mount} disabled={busy} onChange={(event) => setMount(event.target.value)}><option value="">Selecione...</option>{VIP_MOUNTS.map((item) => <option key={item.prefab} value={item.prefab}>{item.name}</option>)}</select></div>}
-      <ul className="space-y-1 rounded-lg border p-3 text-sm">{preview.map((item) => <li key={item.prefab}>{item.quantity} × {item.name} <span className="text-xs text-muted-foreground">({item.prefab})</span></li>)}</ul><p className="text-xs text-muted-foreground">Lista completa do nível, sem somar níveis anteriores. GlitnirCoin informado pelo administrador; demais códigos da planilha ainda não testados no servidor.</p><Button disabled={busy || !playerId || (packageKey === 'ragnarok' && !mount)} onClick={() => confirmSend()}>{create.isPending ? 'Enviando...' : 'Enviar pacote'}</Button>
+      </div><div className="space-y-2">{donationType === 'coins' ? <><Label htmlFor="donation-option">Opção da tabela de doações</Label><select id="donation-option" className={selectClass} disabled={busy} value={gcOption} onChange={(event) => setGcOption(event.target.value)}><option value="">Selecione...</option>{options.map((option) => <option key={option.id} value={option.id}>{money(option.reais)} · {option.gc} GlitnirCoin</option>)}</select></> : <><Label htmlFor="vip-package">Pacote completo</Label><select id="vip-package" className={selectClass} disabled={busy} value={packageKey} onChange={(event) => { setPackageKey(event.target.value); setMount(''); }}>{Object.entries(VIP_PACKAGES).map(([key, pack]) => <option key={key} value={key}>{pack.name} · {money(pack.price)}</option>)}</select></>}</div></div>
+      {donationType === 'vip' && packageKey === 'ragnarok' && <div><Label htmlFor="vip-mount">Escolha uma única montaria</Label><select id="vip-mount" className={selectClass} value={mount} disabled={busy} onChange={(event) => setMount(event.target.value)}><option value="">Selecione...</option>{VIP_MOUNTS.map((item) => <option key={item.prefab} value={item.prefab}>{item.name}</option>)}</select></div>}
+      <ul className="space-y-1 rounded-lg border p-3 text-sm">{preview.map((item) => <li key={item.prefab}>{item.quantity} × {item.name} <span className="text-xs text-muted-foreground">({item.prefab})</span></li>)}</ul><p className="text-xs text-muted-foreground">O valor selecionado será registrado automaticamente no Financeiro. VIPs incluem a lista completa do nível, sem acumular níveis anteriores.</p><Button disabled={busy || !playerId || (donationType === 'coins' ? !selectedOption : packageKey === 'ragnarok' && !mount)} onClick={() => confirmSend()}>{create.isPending ? 'Enviando...' : 'Confirmar e enviar doação'}</Button>
     </Card>
     {message && <p role="status" className="rounded-lg border p-3 text-sm">{message}</p>}
-    {[playersError, error, create.error, send.error, resolve.error].filter(Boolean).map((entry, index) => <p key={index} role="alert" className="text-sm text-destructive">{entry.message}</p>)}
-    <h2 className="text-lg font-semibold">Histórico e entregas pendentes</h2>{isLoading && <p>Carregando...</p>}{!isLoading && !error && !data?.batches?.length && <p className="text-sm text-muted-foreground">Nenhum pacote registrado neste servidor.</p>}
-    {data?.batches?.map((batch) => {
+    {[playersError, optionsError, error, create.error, send.error, resolve.error].filter(Boolean).map((entry, index) => <p key={index} role="alert" className="text-sm text-destructive">{entry.message}</p>)}
+    <h2 className="text-lg font-semibold">Histórico e entregas pendentes</h2>{isLoading && <p>Carregando...</p>}{!isLoading && !error && !data?.batches?.length && <p className="text-sm text-muted-foreground">Nenhuma doação registrada neste servidor.</p>}
+    {data?.batches?.filter((batch) => donationType === 'coins' ? batch.package_key === 'coins' : batch.package_key !== 'coins').map((batch) => {
       const complete = batch.items.every((item) => delivered(batch.deliveries.find((row) => row.prefab === item.prefab)?.status));
       const blocked = batch.deliveries.some((row) => ['resultado_incerto', 'em_processamento'].includes(row.status));
-      return <Card key={batch.id} className="space-y-3 p-5"><div className="flex flex-wrap justify-between gap-3"><div><h3 className="font-semibold">{VIP_PACKAGES[batch.package_key]?.name} · {batch.character_name}</h3><p className="text-xs text-muted-foreground">{batch.steamid} · {new Date(batch.created_at).toLocaleString('pt-BR')} · {batch.created_by}</p></div><Button disabled={busy || complete || blocked} onClick={() => confirmSend(batch)}>{complete ? 'Entregue' : blocked ? 'Aguardando conferência' : 'Enviar pendentes'}</Button></div>
+      return <Card key={batch.id} className="space-y-3 p-5"><div className="flex flex-wrap justify-between gap-3"><div><h3 className="font-semibold">{batch.package_key === 'coins' ? 'Moedas Glitnir' : VIP_PACKAGES[batch.package_key]?.name} · {batch.character_name}</h3><p className="text-xs text-muted-foreground">{batch.steamid}{batch.amount != null ? ` · ${money(batch.amount)}` : ''} · {new Date(batch.created_at).toLocaleString('pt-BR')} · {batch.created_by}</p></div><Button disabled={busy || complete || blocked} onClick={() => confirmSend(batch)}>{complete ? 'Entregue' : blocked ? 'Aguardando conferência' : 'Enviar pendentes'}</Button></div>
         {batch.items.map((item) => { const row = batch.deliveries.find((entry) => entry.prefab === item.prefab); const uncertain = row && (row.status === 'resultado_incerto' || (row.status === 'em_processamento' && Date.now() - new Date(row.created_at).getTime() > 300000)); return <div key={item.prefab} className="space-y-2 border-t pt-2 text-sm"><div className="flex flex-wrap justify-between gap-2"><span>{item.quantity} × {item.name}</span><span>{labels[row?.status] || 'Pendente'}</span></div>{uncertain && <div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" disabled={busy} onClick={() => decide(batch, row, 'verificada_entregue')}>Conferi: entregue</Button><Button size="sm" variant="outline" disabled={busy} onClick={() => decide(batch, row, 'verificada_nao_entregue')}>Conferi: não entregue</Button></div>}{(row?.response || row?.error) && <details className="text-xs text-muted-foreground"><summary>Resposta do servidor</summary><pre className="whitespace-pre-wrap break-all">{row.response || row.error}</pre></details>}</div>; })}
       </Card>;
     })}

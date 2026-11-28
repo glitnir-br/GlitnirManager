@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { vipItems } from '../src/lib/vipPackages.js';
 import { executeDelivery } from '../src/lib/delivery-result.js';
 import { executeRcon } from './rcon.js';
+import { DEFAULT_DONATION_OPTIONS } from '../src/lib/donationOptions.js';
 
 const uuid = (value) => typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
@@ -21,10 +22,15 @@ export default async function handler(req, res) {
     if (!profile || !['ativo', 'aprovado'].includes(profile.status)) throw fail('Usuário sem acesso ativo.', 403);
     const { data: permissions, error: permissionError } = await admin.from('role_permissions').select('page_key,allowed').eq('role_key', profile.role);
     if (permissionError) throw permissionError;
-    if (!(profile.role === 'adm_principal' || (permissions?.length ? permissions.some((entry) => entry.page_key === 'vip_deliveries' && entry.allowed) : profile.role === 'administrador'))) throw fail('Seu cargo não possui permissão para entregas VIP.', 403);
+    if (!(profile.role === 'adm_principal' || (permissions?.length ? permissions.some((entry) => entry.page_key === 'donation_deliveries' && entry.allowed) : profile.role === 'administrador'))) throw fail('Seu cargo não possui permissão para doações.', 403);
     const body = req.body || {};
     const { server, action } = body;
     if (!['server_1', 'server_2'].includes(server)) throw fail('Servidor inválido.');
+    if (action === 'options') {
+      const { data, error } = await admin.from('gc_tabelas').select('id,reais,gc,ordem').eq('server', 'server_1').order('ordem');
+      if (error) throw error;
+      return send(200, { options: data.length ? data : DEFAULT_DONATION_OPTIONS });
+    }
     if (action === 'list') {
       const { data, error } = await admin.from('vip_package_deliveries').select('*, deliveries:player_item_deliveries(*)').eq('server', server).order('created_at', { ascending: false });
       if (error) throw error;
@@ -32,16 +38,19 @@ export default async function handler(req, res) {
     }
     if (action === 'create') {
       if (!uuid(body.operationKey) || !uuid(body.playerId)) throw fail('Jogador ou identificação inválida.');
-      const reference = body.operationKey;
       let items;
-      try { items = vipItems(body.packageKey, body.mount); } catch (error) { throw fail(error.message); }
-      const { data: player, error: playerError } = await admin.from('players').select('id,steamid,nick,personagens').eq('id', body.playerId).eq('server', server).maybeSingle();
-      if (playerError) throw playerError;
-      if (!player || !/^\d{10,25}$/.test(player.steamid)) throw fail('Jogador inválido para este servidor.');
-      const { data, error } = await admin.from('vip_package_deliveries').insert({ id: body.operationKey, player_id: player.id, steamid: player.steamid, character_name: player.personagens?.filter(Boolean)?.[0] || player.nick || player.steamid, server, package_key: body.packageKey, mount: body.mount || null, reference, items, created_by: email }).select().single();
-      if (error?.code === '23505') throw fail('Esta entrega já foi registrada. Continue pelo histórico.', 409);
+      if (body.packageKey === 'coins') {
+        if (body.mount || typeof body.gcOption !== 'string') throw fail('Selecione uma opção da tabela de doações.');
+        items = [];
+      } else {
+        try { items = vipItems(body.packageKey, body.mount); } catch (error) { throw fail(error.message); }
+      }
+      const { data: id, error } = await admin.rpc('create_donation_delivery', { p_id: body.operationKey, p_player_id: body.playerId, p_server: server, p_package_key: body.packageKey, p_mount: body.mount || null, p_gc_option: body.gcOption || null, p_items: items, p_actor: email });
+      if (error?.code === 'P0001') throw fail(error.message);
       if (error) throw error;
-      return send(200, { batch: data });
+      const { data: batch, error: readError } = await admin.from('vip_package_deliveries').select('*, deliveries:player_item_deliveries(*)').eq('id', id).eq('server', server).single();
+      if (readError) throw readError;
+      return send(200, { batch });
     }
     if (!['send', 'resolve'].includes(action) || !uuid(body.batchId)) throw fail('Ação ou entrega inválida.');
     const { data: batch, error: batchError } = await admin.from('vip_package_deliveries').select('*').eq('id', body.batchId).eq('server', server).maybeSingle();
