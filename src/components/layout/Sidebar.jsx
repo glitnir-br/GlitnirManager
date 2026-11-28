@@ -9,7 +9,7 @@ import { usePermissions } from '@/lib/PermissionsContext';
 const allNavItems = [
   { label: 'Dashboard',       path: '/',                 icon: LayoutDashboard, roles: ['adm_principal', 'administrador', 'financeiro', 'visitante'] },
   { label: 'Servidores',      path: '/servidores',       icon: Server,          roles: ['adm_principal', 'administrador'] },
-  { label: 'Rcon',            path: '/rcon',             icon: Terminal,        roles: ['adm_principal', 'administrador', 'financeiro', 'visitante'] },
+  { label: 'RCON',            path: '/rcon',             icon: Terminal,        roles: ['adm_principal', 'administrador', 'financeiro', 'visitante'] },
   { label: 'Jogadores',       path: '/jogadores',        icon: Users,           roles: ['adm_principal', 'administrador', 'financeiro', 'visitante'] },
   { label: 'Territórios', path: '/territorios', icon: MapPinned,       roles: ['adm_principal', 'administrador'] },
   { label: 'Doações', path: '/doacoes', permission: 'donation_deliveries', icon: Gift, roles: ['adm_principal', 'administrador', 'financeiro', 'visitante'] },
@@ -21,7 +21,7 @@ const sections = [
   { label: 'Visão geral', paths: ['/'] },
   { label: 'Comunidade', paths: ['/jogadores', '/personagem', '/territorios'] },
   { label: 'Doações e finanças', paths: ['/doacoes', '/financeiro'] },
-  { label: 'Servidores', paths: ['/servidores', '/rcon'] },
+  { label: 'Servidor', paths: ['/servidores', '/rcon'] },
   { label: 'Sistema', paths: ['/administracao'] },
 ];
 
@@ -63,12 +63,12 @@ export default function Sidebar({ open, setOpen }) {
           </div>
         </div>
 
-        <nav aria-label="Menu principal" className="flex-1 p-4 space-y-5">
+        <nav aria-label="Menu principal" className="flex-1 px-3 py-4 space-y-4">
           {sections.map((section) => {
             const items = section.paths.map((path) => navItems.find((item) => item.path === path)).filter(Boolean);
             if (!items.length) return null;
             return <section key={section.label} aria-label={section.label}>
-              <h2 className="mb-1 px-4 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">{section.label}</h2>
+              <h2 className="mb-1.5 px-3 text-[11px] font-semibold uppercase tracking-wide text-slate-400">{section.label}</h2>
               <div className="space-y-1">{items.map((item) => {
             const isActive = location.pathname === item.path;
             return (
@@ -77,9 +77,9 @@ export default function Sidebar({ open, setOpen }) {
                 to={item.path}
                 onClick={() => setOpen(false)}
                 className={cn(
-                  "flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-medium transition-all duration-200",
+                  "flex min-h-10 items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors duration-200",
                   isActive ?
-                  "bg-primary/15 text-primary shadow-[0_0_20px_-5px_hsl(270,70%,55%,0.3)]" :
+                  "bg-primary/15 text-primary" :
                   "text-muted-foreground hover:text-foreground hover:bg-secondary"
                 )}>
                 
