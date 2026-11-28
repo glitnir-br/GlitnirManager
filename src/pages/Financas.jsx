@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { usePermissions } from '@/lib/PermissionsContext';
+import { useAuth } from '@/lib/AuthContext';
 import { DEFAULT_DONATION_OPTIONS } from '@/lib/donationOptions';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { format, isSameMonth, isSameYear, isToday, parseISO, subDays } from 'date-fns';
@@ -89,6 +90,7 @@ const playerName = (player) => playerCharacters(player).join(', ') || 'Sem perso
 
 export default function Financas({ embedded = false }) {
   const { hasPage } = usePermissions();
+  const { user } = useAuth();
   const queryClient = useQueryClient();
   const [dialogOpen, setDialogOpen] = useState(false);
   const [playerPickerOpen, setPlayerPickerOpen] = useState(false);
@@ -188,12 +190,12 @@ export default function Financas({ embedded = false }) {
         moeda_enviada: sent,
         moeda_enviada_at: sent ? new Date().toISOString() : null,
       }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['financas'] }),
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['financas'] }); queryClient.invalidateQueries({ queryKey: ['dashboard'] }); },
   });
 
   const deleteMutation = useMutation({
     mutationFn: (finance) => base44.entities.Financa.delete(finance.id),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['financas'] }),
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['financas'] }); queryClient.invalidateQueries({ queryKey: ['dashboard'] }); },
   });
 
   const selectPlayer = (player) => {
@@ -465,7 +467,7 @@ export default function Financas({ embedded = false }) {
                         <Button variant="ghost" size="icon" className="h-8 w-8" disabled={Boolean(finance.donation_delivery_id)} title={finance.donation_delivery_id ? 'Registro automático da tela Doações' : 'Editar doação'} onClick={() => openEdit(finance)}>
                           <Pencil className="h-4 w-4 text-muted-foreground" />
                         </Button>
-                        {!finance.vip_delivery_id && !finance.donation_delivery_id && <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => deleteMutation.mutate(finance)}>
+                        {user?.role === 'adm_principal' && <Button variant="ghost" size="icon" className="h-8 w-8" disabled={deleteMutation.isPending} title="Excluir registro financeiro da doação" aria-label="Excluir registro financeiro da doação" onClick={() => deleteMutation.mutate(finance)}>
                           <Trash2 className="h-4 w-4 text-red-400" />
                         </Button>}
                       </div>
@@ -476,6 +478,7 @@ export default function Financas({ embedded = false }) {
             </Table>
           </div>
           {filtered.length > pageSize && <div className="flex items-center justify-between"><span className="text-sm text-muted-foreground">Página {page} de {totalPages} · {filtered.length} doações</span><div className="flex gap-2"><Button variant="outline" size="sm" disabled={page === 1} onClick={() => setPage((current) => current - 1)}>Anterior</Button><Button variant="outline" size="sm" disabled={page === totalPages} onClick={() => setPage((current) => current + 1)}>Próxima</Button></div></div>}
+          {deleteMutation.error && <p role="alert" className="text-sm text-destructive">{deleteMutation.error.message}</p>}
 
           <Dialog open={dialogOpen} onOpenChange={(open) => (open ? setDialogOpen(true) : closeDialog())}>
             <DialogContent className="max-h-[90vh] max-w-md overflow-y-auto border-border bg-card">
