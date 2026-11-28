@@ -1,6 +1,7 @@
 import React from 'react';
 import { format } from 'date-fns';
 import { Ban, Coins, Users } from 'lucide-react';
+import { isVipDonation } from '@/lib/donations';
 
 const characters = (record) => record.personagem || record.personagens?.filter(Boolean).join(', ') || record.nick || 'Sem personagem';
 const dateValue = (record) => new Date(record.data || record.created_date || 0);
@@ -31,7 +32,7 @@ export default function RecentActivity({ players, financas, banidos, serverLabel
 
       <ActivityCard icon={Coins} title="Doações recentes" empty="Nenhuma doação registrada.">
         {recentDonations.map((finance) => (
-          <ActivityRow key={finance.id} title={characters(finance)} subtitle={`${finance.gc || 0} Moeda Glitnir · ${finance.moeda_enviada ? 'Enviado' : 'Não enviado'}`} date={dateLabel(finance)} value={`R$ ${Number(finance.valor || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`}>
+          <ActivityRow key={finance.id} title={characters(finance)} subtitle={`${isVipDonation(finance) ? `VIP · ${finance.nome || 'Pacote'}` : `${finance.gc || 0} Moeda Glitnir`} · ${finance.donation_delivery_id ? (finance.moeda_enviada ? 'Entregue' : 'Entrega pendente') : 'Doação avulsa'}`} date={dateLabel(finance)} value={`R$ ${Number(finance.valor || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`}>
             <ServerBadge record={finance} serverLabels={serverLabels} showServer={showServer} />
           </ActivityRow>
         ))}
