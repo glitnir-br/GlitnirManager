@@ -19,9 +19,9 @@ const allNavItems = [
 ];
 const sections = [
   { label: 'Visão geral', paths: ['/'] },
-  { label: 'Comunidade', paths: ['/jogadores', '/personagem', '/territorios'] },
+  { label: 'Comunidade', paths: ['/jogadores', '/personagem'] },
   { label: 'Doações e finanças', paths: ['/doacoes', '/financeiro'] },
-  { label: 'Servidor', paths: ['/servidores', '/rcon'] },
+  { label: 'Servidor', paths: ['/servidores', '/territorios', '/rcon'] },
   { label: 'Sistema', paths: ['/administracao'] },
 ];
 
