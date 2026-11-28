@@ -1,5 +1,4 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { isVipDonation } from '@/lib/donations';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { format, isSameMonth, subMonths } from 'date-fns';
 import {
@@ -184,7 +183,7 @@ export default function Dashboard() {
   const activePlayers = whitelistPlayers.filter((player) => player.status === 'ativo');
   const playersWithoutCharacter = whitelistPlayers.filter((player) => !hasCharacter(player));
   const playersWithoutGuild = whitelistPlayers.filter((player) => !player.guilda);
-  const pendingDonations = financas.filter((finance) => (finance.donation_delivery_id || !isVipDonation(finance)) && !finance.moeda_enviada);
+  const pendingDonations = financas.filter((finance) => finance.donation_delivery_id && !finance.moeda_enviada);
   const uniqueBannedPlayers = new Set(
     banidos.filter((item) => item.na_banlist !== false).map(steamKey),
   ).size;
@@ -299,7 +298,7 @@ export default function Dashboard() {
         <StatCard title="Banidos" value={uniqueBannedPlayers} icon={Ban} glowColor="#ef4444" subtitle="Steam IDs únicos banidos" />
         <StatCard title="Arrecadado no mês" value={money(currentRevenue)} icon={CircleDollarSign} glowColor="#a855f7" subtitle={revenueChange === null ? 'Sem comparação anterior' : `${revenueChange >= 0 ? '+' : ''}${revenueChange.toFixed(1)}% versus mês anterior`} />
         <StatCard title="Saldo líquido do mês" value={money(currentBalance)} icon={currentBalance >= 0 ? TrendingUp : TrendingDown} glowColor={currentBalance >= 0 ? '#22c55e' : '#ef4444'} subtitle={`${money(currentExpenseTotal)} em despesas`} />
-        <StatCard title="Moeda Glitnir pendente" value={pendingDonations.reduce((sum, item) => sum + Number(item.gc || 0), 0)} icon={Coins} glowColor="#f59e0b" subtitle={`${pendingDonations.length} doações aguardando envio`} />
+        <StatCard title="Entregas de doações pendentes" value={pendingDonations.length} icon={Coins} glowColor="#f59e0b" subtitle="Doações normais e VIP com entrega não concluída" />
       </div>
 
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
@@ -342,7 +341,7 @@ export default function Dashboard() {
       <div className="rounded-xl border border-amber-500/25 bg-amber-500/5 p-5">
         <div className="mb-4 flex items-center gap-2"><AlertTriangle className="h-5 w-5 text-amber-400" /><h2 className="font-semibold text-foreground">Pendências</h2></div>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <PendingItem label="Doação não enviada" value={pendingDonations.length} />
+          <PendingItem label="Entregas de doações pendentes" value={pendingDonations.length} />
           <PendingItem label="Players sem personagem" value={playersWithoutCharacter.length} />
           <PendingItem label="Players sem guilda" value={playersWithoutGuild.length} />
         </div>
