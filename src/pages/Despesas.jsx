@@ -70,6 +70,8 @@ export default function Despesas({ embedded = false }) {
     setDialogOpen(false);
     setEditingId(null);
     setForm(emptyForm());
+    createMutation.reset();
+    updateMutation.reset();
   };
 
   const payload = (data) => ({
@@ -81,7 +83,7 @@ export default function Despesas({ embedded = false }) {
   });
 
   const createMutation = useMutation({
-    mutationFn: (data) => base44.entities.Despesa.create({ ...payload(data), data: localToday(), server: null }),
+    mutationFn: (data) => base44.entities.Despesa.create({ ...payload(data), data: localToday() }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['despesas'] });
       closeDialog();
@@ -197,7 +199,7 @@ export default function Despesas({ embedded = false }) {
           </div>
 
           <Dialog open={dialogOpen} onOpenChange={(open) => (open ? setDialogOpen(true) : closeDialog())}>
-            <DialogContent className="max-w-md border-border bg-card">
+            <DialogContent className="max-h-[90dvh] max-w-md overflow-y-auto border-border bg-card">
               <DialogHeader><DialogTitle>{editingId ? 'Editar despesa' : 'Nova despesa'}</DialogTitle></DialogHeader>
               <div className="space-y-4 py-2">
                 {!editingId && <p className="rounded-md border border-border bg-secondary/40 px-3 py-2 text-xs text-muted-foreground">A data de hoje será registrada automaticamente ao salvar.</p>}
@@ -208,7 +210,8 @@ export default function Despesas({ embedded = false }) {
                 <div className="space-y-2"><Label>Observações</Label><Textarea value={form.observacao} onChange={(event) => setForm({ ...form, observacao: event.target.value })} className="bg-secondary" placeholder="Fornecedor, comprovante ou referência..." rows={3} /></div>
                 <div className="space-y-2"><Label>Status de pagamento</Label><div className="flex gap-3"><Button type="button" variant={form.status_pagamento === 'pago' ? 'default' : 'outline'} className={`flex-1 ${form.status_pagamento === 'pago' ? 'bg-green-600 hover:bg-green-700' : ''}`} onClick={() => setForm({ ...form, status_pagamento: 'pago' })}><CheckCircle2 className="mr-2 h-4 w-4" />Pago</Button><Button type="button" variant={form.status_pagamento === 'nao_pago' ? 'default' : 'outline'} className={`flex-1 ${form.status_pagamento === 'nao_pago' ? 'bg-yellow-600 hover:bg-yellow-700' : ''}`} onClick={() => setForm({ ...form, status_pagamento: 'nao_pago' })}><Clock className="mr-2 h-4 w-4" />Não pago</Button></div></div>
               </div>
-              <DialogFooter><Button variant="outline" onClick={closeDialog}>Cancelar</Button><Button onClick={() => editingId ? updateMutation.mutate({ id: editingId, data: form }) : createMutation.mutate(form)} disabled={!form.descricao.trim() || !form.valor || !form.categoria || (form.categoria === 'Outros' && !form.categoriaPersonalizada.trim()) || createMutation.isPending || updateMutation.isPending} className="bg-red-600 text-white hover:bg-red-700">Salvar</Button></DialogFooter>
+              {(createMutation.error || updateMutation.error) && <p role="alert" className="text-sm text-destructive">Não foi possível salvar a despesa: {(createMutation.error || updateMutation.error).message}</p>}
+              <DialogFooter><Button variant="outline" disabled={createMutation.isPending || updateMutation.isPending} onClick={closeDialog}>Cancelar</Button><Button onClick={() => editingId ? updateMutation.mutate({ id: editingId, data: form }) : createMutation.mutate(form)} disabled={!form.descricao.trim() || !form.valor || !Number.isFinite(Number(form.valor)) || Number(form.valor) <= 0 || !form.categoria || (form.categoria === 'Outros' && !form.categoriaPersonalizada.trim()) || createMutation.isPending || updateMutation.isPending} className="bg-red-600 text-white hover:bg-red-700">{createMutation.isPending || updateMutation.isPending ? 'Salvando...' : 'Salvar'}</Button></DialogFooter>
             </DialogContent>
           </Dialog>
         </div>
