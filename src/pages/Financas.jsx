@@ -95,6 +95,7 @@ export default function Financas({ embedded = false }) {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [playerPickerOpen, setPlayerPickerOpen] = useState(false);
   const [editingId, setEditingId] = useState(null);
+  const [editingAutomatic, setEditingAutomatic] = useState(false);
   const [form, setForm] = useState(emptyForm);
   const [filterPlayer, setFilterPlayer] = useState('');
   const [filterValor, setFilterValor] = useState('');
@@ -150,6 +151,7 @@ export default function Financas({ embedded = false }) {
     setDialogOpen(false);
     setPlayerPickerOpen(false);
     setEditingId(null);
+    setEditingAutomatic(false);
     setForm(emptyForm());
     createMutation.reset();
     updateMutation.reset();
@@ -177,7 +179,7 @@ export default function Financas({ embedded = false }) {
   });
 
   const updateMutation = useMutation({
-    mutationFn: ({ id, data }) => base44.entities.Financa.update(id, donationPayload(data)),
+    mutationFn: ({ id, data }) => base44.entities.Financa.update(id, editingAutomatic ? { valor: Number(data.valor), observacao: data.observacao } : donationPayload(data)),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['financas'] });
       closeDialog();
@@ -237,6 +239,7 @@ export default function Financas({ embedded = false }) {
       (player) => player.id === finance.player_id || (finance.steamid && player.steamid === finance.steamid),
     );
     setEditingId(finance.id);
+    setEditingAutomatic(Boolean(finance.donation_delivery_id));
     setForm({
       data: toDateTimeLocal(finance.data || finance.created_date),
       player_id: matchingPlayer?.id || finance.player_id || '',
@@ -464,7 +467,7 @@ export default function Financas({ embedded = false }) {
                     </TableCell>
                     <TableCell>
                       <div className="flex gap-1">
-                        <Button variant="ghost" size="icon" className="h-8 w-8" disabled={Boolean(finance.donation_delivery_id)} title={finance.donation_delivery_id ? 'Registro automático da tela Doações' : 'Editar doação'} onClick={() => openEdit(finance)}>
+                        <Button variant="ghost" size="icon" className="h-8 w-8" disabled={Boolean(finance.donation_delivery_id) && user?.role !== 'adm_principal'} title="Editar doação" onClick={() => openEdit(finance)}>
                           <Pencil className="h-4 w-4 text-muted-foreground" />
                         </Button>
                         {user?.role === 'adm_principal' && <Button variant="ghost" size="icon" className="h-8 w-8" disabled={deleteMutation.isPending} title="Excluir registro financeiro da doação" aria-label="Excluir registro financeiro da doação" onClick={() => deleteMutation.mutate(finance)}>
@@ -482,9 +485,10 @@ export default function Financas({ embedded = false }) {
 
           <Dialog open={dialogOpen} onOpenChange={(open) => (open ? setDialogOpen(true) : closeDialog())}>
             <DialogContent className="max-h-[90vh] max-w-md overflow-y-auto border-border bg-card">
-              <DialogHeader><DialogTitle>{editingId ? 'Editar doação avulsa' : 'Doação avulsa'}</DialogTitle></DialogHeader>
-              <p className="text-sm text-muted-foreground">Registra apenas o recebimento no Financeiro. Nenhum item será enviado ao jogador.</p>
+              <DialogHeader><DialogTitle>{editingId ? 'Editar doação' : 'Doação avulsa'}</DialogTitle></DialogHeader>
+              <p className="text-sm text-muted-foreground">{editingAutomatic ? 'Você pode corrigir o valor recebido e a observação. A entrega registrada continua vinculada ao jogador e aos itens enviados.' : 'Registra apenas o recebimento no Financeiro. Nenhum item será enviado ao jogador.'}</p>
               <div className="space-y-4 py-2">
+                {editingAutomatic ? <><div className="space-y-2"><Label>Valor recebido (R$) *</Label><Input type="number" min="0.01" step="0.01" value={form.valor} onChange={(event) => setForm((current) => ({ ...current, valor: event.target.value }))} className="bg-secondary" /></div><div className="space-y-2"><Label>Observação</Label><Input value={form.observacao} onChange={(event) => setForm((current) => ({ ...current, observacao: event.target.value }))} className="bg-secondary" /></div></> : <>
                 <div className="space-y-2"><Label>Tipo de doação</Label><Select value={form.donationType} disabled={Boolean(editingId)} onValueChange={(value) => setForm((current) => ({ ...current, donationType: value, packageKey: '', valor: '', gc: '', valorOption: '' }))}><SelectTrigger className="bg-secondary"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="coins">Moedas Glitnir</SelectItem><SelectItem value="vip">Pacote VIP</SelectItem>{form.donationType === 'legacy_vip' && <SelectItem value="legacy_vip">VIP · {form.legacyPackageName}</SelectItem>}</SelectContent></Select></div>
                 {form.donationType === 'vip' && <div className="space-y-2"><Label>Pacote VIP *</Label><Select value={form.packageKey} onValueChange={(value) => setForm((current) => ({ ...current, packageKey: value, valor: String(VIP_PACKAGES[value].price), gc: String(VIP_PACKAGES[value].coins) }))}><SelectTrigger className="bg-secondary"><SelectValue placeholder="Selecione o pacote" /></SelectTrigger><SelectContent>{Object.entries(VIP_PACKAGES).map(([key, pack]) => <SelectItem key={key} value={key}>{pack.name} · R$ {formatMoney(pack.price)}</SelectItem>)}</SelectContent></Select></div>}
                 {form.donationType !== 'coins' && <div className="space-y-2"><Label>Valor recebido (R$) *</Label><Input type="number" min="0.01" step="0.01" value={form.valor} onChange={(event) => setForm((current) => ({ ...current, valor: event.target.value }))} className="bg-secondary" /><p className="text-xs text-muted-foreground">Doação referente ao pacote VIP. {form.gc ? `${form.gc} moedas já incluídas no pacote. ` : ''}Cadastro avulso: registra o recebimento, sem enviar itens.</p></div>}
@@ -564,6 +568,7 @@ export default function Financas({ embedded = false }) {
                     <div><span className="text-muted-foreground">Moeda Glitnir</span><div className="font-mono font-semibold text-primary">{form.gc}</div></div>
                   </div>
                 )}
+              </>}
               </div>
               {(createMutation.error || updateMutation.error) && <p role="alert" className="text-sm text-destructive">{(createMutation.error || updateMutation.error).message}</p>}
               <DialogFooter>
