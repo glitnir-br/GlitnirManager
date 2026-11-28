@@ -17,6 +17,13 @@ const allNavItems = [
   { label: 'Financeiro',      path: '/financeiro',       icon: DollarSign,      roles: ['adm_principal', 'administrador', 'financeiro'] },
   { label: 'Administração',   path: '/administracao',    icon: Shield,          roles: ['adm_principal', 'administrador'] },
 ];
+const sections = [
+  { label: 'Visão geral', paths: ['/'] },
+  { label: 'Comunidade', paths: ['/jogadores', '/personagem', '/territorios'] },
+  { label: 'Doações e finanças', paths: ['/doacoes', '/financeiro'] },
+  { label: 'Servidores', paths: ['/servidores', '/rcon'] },
+  { label: 'Sistema', paths: ['/administracao'] },
+];
 
 export default function Sidebar({ open, setOpen }) {
   const location = useLocation();
@@ -34,7 +41,7 @@ export default function Sidebar({ open, setOpen }) {
       }
 
       <aside className={cn(
-        "fixed top-0 left-0 z-50 h-full w-64 bg-card border-r border-border flex flex-col transition-transform duration-300",
+        "fixed inset-y-0 left-0 z-50 h-[100dvh] w-64 max-w-[85vw] overflow-y-auto overscroll-contain bg-card border-r border-border flex flex-col transition-transform duration-300",
         "lg:translate-x-0",
         open ? "translate-x-0" : "-translate-x-full"
       )}>
@@ -56,8 +63,13 @@ export default function Sidebar({ open, setOpen }) {
           </div>
         </div>
 
-        <nav className="flex-1 p-4 space-y-1">
-          {navItems.map((item) => {
+        <nav aria-label="Menu principal" className="flex-1 p-4 space-y-5">
+          {sections.map((section) => {
+            const items = section.paths.map((path) => navItems.find((item) => item.path === path)).filter(Boolean);
+            if (!items.length) return null;
+            return <section key={section.label} aria-label={section.label}>
+              <h2 className="mb-1 px-4 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">{section.label}</h2>
+              <div className="space-y-1">{items.map((item) => {
             const isActive = location.pathname === item.path;
             return (
               <Link
@@ -75,6 +87,8 @@ export default function Sidebar({ open, setOpen }) {
                 {item.label}
               </Link>);
 
+              })}</div>
+            </section>;
           })}
         </nav>
 
