@@ -85,7 +85,15 @@ function PovLevels() {
     const missingLeft = left == null || left === ''; const missingRight = right == null || right === '';
     if (missingLeft !== missingRight) return missingLeft ? 1 : -1;
     const comparison = missingLeft ? 0 : typeof left === 'number' && typeof right === 'number' ? left - right : String(left).localeCompare(String(right), 'pt-BR', { numeric: true, sensitivity: 'base' });
-    return comparison * (sortDirection === 'asc' ? 1 : -1) || String(a.characterName || '').localeCompare(String(b.characterName || ''), 'pt-BR');
+    const secondary = ['level', 'craftLevel', 'characterName', 'steamId'].filter((field) => field !== sortField);
+    const tieBreak = (field) => {
+      const first = a[field]; const second = b[field];
+      const missingFirst = first == null || first === ''; const missingSecond = second == null || second === '';
+      if (missingFirst !== missingSecond) return missingFirst ? 1 : -1;
+      if (missingFirst) return 0;
+      return field === 'level' || field === 'craftLevel' ? Number(second) - Number(first) : String(first).localeCompare(String(second), 'pt-BR', { numeric: true, sensitivity: 'base' });
+    };
+    return comparison * (sortDirection === 'asc' ? 1 : -1) || secondary.map(tieBreak).find((value) => value !== 0) || 0;
   });
   const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
   const currentPage = Math.min(page, pageCount);
