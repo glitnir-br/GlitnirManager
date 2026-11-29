@@ -2,9 +2,10 @@ import { createClient } from '@supabase/supabase-js';
 import { randomUUID } from 'node:crypto';
 import { waitUntil } from '@vercel/functions';
 import { parseFch } from '../src/lib/fchParser.js';
-import { runCharacterLevelsJob } from '../server/character-levels-job.js';
+import { excludeServerAdmins, parseAdminSteamIds, runCharacterLevelsJob } from '../server/character-levels-job.js';
 
 const MAX_CHARACTER_SIZE = 8 * 1024 * 1024;
+const ADMINLIST_PATH = '/.config/unity3d/IronGate/Valheim/adminlist.txt';
 const MAX_ACTIVITY_FILES = 5;
 const MAX_ACTIVITY_FILE_SIZE = 2 * 1024 * 1024;
 const DEFAULT_ROOTS = [
@@ -151,8 +152,15 @@ function summarizeActivity(events) {
 function runLevels(admin, token, job) {
   return runCharacterLevelsJob({
     job,
-    list: async () => (await Promise.all(['server_1', 'server_2'].map(async (server) => (await charactersIn(server)).map((file) => ({ ...file, server }))))).flat()
-      .sort((a, b) => `${a.characterName}-${a.steamId}`.localeCompare(`${b.characterName}-${b.steamId}`, 'pt-BR')),
+    list: async () => {
+      const listings = await Promise.all(['server_1', 'server_2'].map(async (server) => {
+        const [files, adminlist] = await Promise.all([charactersIn(server), ptero(`/api/client/servers/${serverId(server)}/files/contents?file=${encodeURIComponent(ADMINLIST_PATH)}`, { text: true })]);
+        return { server, files, adminIds: parseAdminSteamIds(adminlist) };
+      }));
+      const characters = listings.flatMap(({ server, files }) => files.map((file) => ({ ...file, server })));
+      const adminIdsByServer = Object.fromEntries(listings.map(({ server, adminIds }) => [server, adminIds]));
+      return excludeServerAdmins(characters, adminIdsByServer).sort((a, b) => `${a.characterName}-${a.steamId}`.localeCompare(`${b.characterName}-${b.steamId}`, 'pt-BR'));
+    },
     read: async (character) => {
       if (character.size > MAX_CHARACTER_SIZE) throw new Error('O arquivo de personagem excede 8 MB.');
       const payload = await ptero(`/api/client/servers/${serverId(character.server)}/files/contents?file=${encodeURIComponent(character.path)}`, { binary: true });

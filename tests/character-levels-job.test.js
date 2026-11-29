@@ -2,11 +2,18 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { PGlite } from '@electric-sql/pglite';
-import { runCharacterLevelsJob } from '../server/character-levels-job.js';
+import { excludeServerAdmins, parseAdminSteamIds, runCharacterLevelsJob } from '../server/character-levels-job.js';
 import { parseFch } from '../src/lib/fchParser.js';
 
 const character = (name) => ({ name: `${name}.fch`, characterName: name, server: 'server_1', steamId: '76561198012345678' });
 const parse = (name) => ({ name, customData: { 'pt.level': '82', 'pt.craft.level': '17' } });
+
+test('excludes all characters belonging to admins on their respective server', () => {
+  const ids = parseAdminSteamIds('# 76561198000000000\n76561198012345678 # admin\n// 76561198000000001\n');
+  assert.deepEqual([...ids], ['76561198012345678']);
+  const files = [character('A'), character('B'), { ...character('C'), server: 'server_2' }, { ...character('D'), steamId: '' }];
+  assert.deepEqual(excludeServerAdmins(files, { server_1: ids, server_2: new Set() }), files.slice(2));
+});
 
 test('server job reads current characters and publishes a complete snapshot independently of the page', async () => {
   let state = {};
