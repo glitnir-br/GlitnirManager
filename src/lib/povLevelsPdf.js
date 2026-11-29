@@ -49,15 +49,15 @@ export function createPovPdf(rows, syncedAt, filters = {}) {
   pdf.setFillColor(...blue); pdf.circle(19, 187, 1.5, 'F'); text('Server 1', 23, 188, 8, muted);
   pdf.setFillColor(...violet); pdf.circle(43, 187, 1.5, 'F'); text('Server 2', 47, 188, 8, muted);
   footer();
-  const columns = [18, 100, 176, 213, 250]; const widths = [78, 58, 35, 32, 35]; let y;
+  const columns = [20, 30, 104, 176, 213, 250]; const widths = [12, 70, 58, 35, 32, 35]; let y;
   const tableHeader = () => {
     pdf.addPage(); pageHeader('Relação de personagens', `${filter}  ·  ${rows.length} resultados  ·  Última sincronização: ${time}`);
     pdf.setFillColor(...card); pdf.setDrawColor(...border); pdf.roundedRect(14, 41, width - 28, 9, 1, 1, 'FD');
-    ['Personagem', 'Steam ID', 'Servidor', 'Nível', 'Nível de ofício'].forEach((label, index) => text(label, columns[index], 47, 8, muted, true, index >= 2 ? { align: 'center' } : undefined)); y = 50;
+    ['Pos.', 'Personagem', 'Steam ID', 'Servidor', 'Nível', 'Nível de ofício'].forEach((label, index) => text(label, columns[index], 47, 8, muted, true, index === 0 || index >= 3 ? { align: 'center' } : undefined)); y = 50;
   };
   tableHeader();
-  for (const row of rows) {
-    const values = [row.characterName || 'Não informado', row.steamId || 'Não identificado', row.server === 'server_1' ? 'Server 1' : row.server === 'server_2' ? 'Server 2' : 'Não informado', row.level ?? 'Não informado', row.craftLevel ?? 'Não informado'];
+  for (const [position, row] of rows.entries()) {
+    const values = [`${position + 1}º`, row.characterName || 'Não informado', row.steamId || 'Não identificado', row.server === 'server_1' ? 'Server 1' : row.server === 'server_2' ? 'Server 2' : 'Não informado', row.level ?? 'Não informado', row.craftLevel ?? 'Não informado'];
     pdf.setFontSize(8); const lines = values.map((value, index) => pdf.splitTextToSize(String(value), widths[index]));
     const lineHeight = 3.8;
     const rowHeight = Math.max(9, Math.max(...lines.map((value) => value.length)) * lineHeight + 5);
@@ -65,7 +65,7 @@ export function createPovPdf(rows, syncedAt, filters = {}) {
     pdf.setDrawColor(...border); pdf.setLineWidth(0.25); pdf.rect(14, y, width - 28, rowHeight);
     lines.forEach((value, index) => {
       const baseline = y + (rowHeight - (value.length - 1) * lineHeight) / 2 + 1;
-      text(value, columns[index], baseline, 8, index === 0 ? ink : muted, false, index >= 2 ? { align: 'center' } : undefined);
+      text(value, columns[index], baseline, 8, index === 1 ? ink : muted, false, index === 0 || index >= 3 ? { align: 'center' } : undefined);
     });
     y += rowHeight;
   }
