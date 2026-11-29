@@ -12,11 +12,11 @@ test('Excel preserves Steam IDs, numeric levels, missing data and safe nicknames
   assert.match(sheet, /Nick do personagem/);
   assert.match(sheet, /Nível de ofício/);
   assert.match(sheet, /<c r="B2" t="inlineStr"><is><t xml:space="preserve">76561198012345678<\/t>/);
-  assert.match(sheet, /<c r="C2"><v>82<\/v><\/c>/);
-  assert.match(sheet, /<c r="D2"><v>0<\/v><\/c>/);
+  assert.match(sheet, /<c r="D2"><v>82<\/v><\/c>/);
+  assert.match(sheet, /<c r="E2"><v>0<\/v><\/c>/);
   assert.match(sheet, /=1\+1&lt;&amp;/);
   assert.match(sheet, /Não informado/);
-  assert.match(sheet, /autoFilter ref="A1:D3"/);
+  assert.match(sheet, /autoFilter ref="A1:E3"/);
   assert.doesNotMatch(sheet, /<f[ >]/);
   assert.equal(Object.keys(files).length, 5);
 });

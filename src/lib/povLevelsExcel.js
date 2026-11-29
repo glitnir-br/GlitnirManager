@@ -6,8 +6,8 @@ const declaration = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
 // Use explicit string cells so Excel preserves Steam IDs and never executes names as formulas.
 export function povLevelsWorkbook(rows) {
   const values = [
-    ['Nick do personagem', 'Steam ID', 'Nível', 'Nível de ofício'],
-    ...rows.map((row) => [row.characterName, row.steamId || 'Não identificado', row.level ?? 'Não informado', row.craftLevel ?? 'Não informado']),
+    ['Nick do personagem', 'Steam ID', 'Servidor', 'Nível', 'Nível de ofício'],
+    ...rows.map((row) => [row.characterName, row.steamId || 'Não identificado', row.server === 'server_1' ? 'Server 1' : 'Server 2', row.level ?? 'Não informado', row.craftLevel ?? 'Não informado']),
   ];
   const sheetRows = values.map((row, i) => `<row r="${i + 1}">${row.map((value, j) => {
     const ref = `${String.fromCharCode(65 + j)}${i + 1}`;
@@ -20,7 +20,7 @@ export function povLevelsWorkbook(rows) {
     '_rels/.rels': '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>',
     'xl/workbook.xml': '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Níveis do PoV" sheetId="1" r:id="rId1"/></sheets></workbook>',
     'xl/_rels/workbook.xml.rels': '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>',
-    'xl/worksheets/sheet1.xml': `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><dimension ref="A1:D${values.length}"/><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols><col min="1" max="1" width="28" customWidth="1"/><col min="2" max="2" width="24" customWidth="1"/><col min="3" max="4" width="20" customWidth="1"/></cols><sheetData>${sheetRows}</sheetData><autoFilter ref="A1:D${values.length}"/></worksheet>`,
+    'xl/worksheets/sheet1.xml': `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><dimension ref="A1:E${values.length}"/><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols><col min="1" max="1" width="28" customWidth="1"/><col min="2" max="2" width="24" customWidth="1"/><col min="3" max="5" width="20" customWidth="1"/></cols><sheetData>${sheetRows}</sheetData><autoFilter ref="A1:E${values.length}"/></worksheet>`,
   };
   return zipSync(Object.fromEntries(Object.entries(files).map(([path, content]) => [path, strToU8(declaration + content)])));
 }
