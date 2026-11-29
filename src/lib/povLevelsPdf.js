@@ -31,7 +31,7 @@ export function createPovPdf(rows, syncedAt, filters = {}) {
   });
   const graph = (field, title, x) => {
     const data = povDistribution(rows, field); const gx = x + 12; const gy = 100; const gw = 108; const gh = 65;
-    pdf.setFillColor(...card); pdf.setDrawColor(...border); pdf.roundedRect(x, 77, 132, 104, 2, 2, 'FD');
+    pdf.setFillColor(...card); pdf.setDrawColor(108, 129, 153); pdf.setLineWidth(0.55); pdf.roundedRect(x, 77, 132, 104, 2, 2, 'FD'); pdf.setLineWidth(0.3);
     text(title, x + 5, 85, 11, ink, true); text('Personagens por faixa de nível', x + 5, 91, 8, muted);
     pdf.setDrawColor(...border); pdf.line(gx, gy + gh, gx + gw, gy + gh);
     if (!data.length) { text('Nenhum nível disponível.', gx, gy + 25, 9, muted); return; }
@@ -40,31 +40,34 @@ export function createPovPdf(rows, syncedAt, filters = {}) {
     const step = gw / data.length; const bar = Math.max(0.1, Math.min(7, step * 0.34));
     data.forEach((entry, i) => {
       const bx = gx + i * step + step / 2;
-      [[entry.server_1, blue, -bar], [entry.server_2, violet, 0]].forEach(([count, color, offset]) => { if (!count) return; const h = count / max * (gh - 8); pdf.setFillColor(...color); pdf.rect(bx + offset, gy + gh - h, Math.max(0.1, bar - 0.3), h, 'F'); if (step >= 12) text(count, bx + offset + bar / 2, gy + gh - h - 1, 6, ink, false, { align: 'center' }); });
+      [[entry.server_1, blue, -bar], [entry.server_2, violet, 0]].forEach(([count, color, offset]) => { if (!count) return; const h = count / max * (gh - 8); pdf.setFillColor(...color); pdf.rect(bx + offset, gy + gh - h, Math.max(0.1, bar - 0.3), h, 'F'); text(count, bx + offset + bar / 2, gy + gh - h - 1, Math.max(3, Math.min(6, step * 0.5)), color, true, { align: 'center' }); });
       if (data.length <= 12 || i % Math.ceil(data.length / 12) === 0) text(entry.faixa, bx, gy + gh + 5, Math.max(5, Math.min(7, step * 0.65)), muted, false, { align: 'center' });
     });
-    text(`Máximo: ${max} personagem(ns) por servidor`, gx, gy + gh + 12, 7, muted);
   };
   graph('level', 'Distribuição de níveis', 15);
   graph('craftLevel', 'Distribuição de níveis de ofício', 152);
   pdf.setFillColor(...blue); pdf.circle(19, 187, 1.5, 'F'); text('Server 1', 23, 188, 8, muted);
   pdf.setFillColor(...violet); pdf.circle(43, 187, 1.5, 'F'); text('Server 2', 47, 188, 8, muted);
-  text('Níveis não informados não entram nas médias ou nos gráficos.', 100, 188, 8, muted);
   footer();
-  const columns = [16, 98, 158, 196, 231]; const widths = [78, 57, 35, 32, 49]; let y;
+  const columns = [18, 100, 176, 213, 250]; const widths = [78, 58, 35, 32, 35]; let y;
   const tableHeader = () => {
     pdf.addPage(); pageHeader('Relação de personagens', `${filter}  ·  ${rows.length} resultados  ·  Última sincronização: ${time}`);
     pdf.setFillColor(...card); pdf.setDrawColor(...border); pdf.roundedRect(14, 41, width - 28, 9, 1, 1, 'FD');
-    ['Personagem', 'Steam ID', 'Servidor', 'Nível', 'Nível de ofício'].forEach((label, index) => text(label, columns[index], 47, 8, muted, true)); y = 57;
+    ['Personagem', 'Steam ID', 'Servidor', 'Nível', 'Nível de ofício'].forEach((label, index) => text(label, columns[index], 47, 8, muted, true, index >= 2 ? { align: 'center' } : undefined)); y = 50;
   };
   tableHeader();
   for (const row of rows) {
     const values = [row.characterName || 'Não informado', row.steamId || 'Não identificado', row.server === 'server_1' ? 'Server 1' : row.server === 'server_2' ? 'Server 2' : 'Não informado', row.level ?? 'Não informado', row.craftLevel ?? 'Não informado'];
     pdf.setFontSize(8); const lines = values.map((value, index) => pdf.splitTextToSize(String(value), widths[index]));
-    const rowHeight = Math.max(...lines.map((value) => value.length)) * 3.8 + 4;
+    const lineHeight = 3.8;
+    const rowHeight = Math.max(9, Math.max(...lines.map((value) => value.length)) * lineHeight + 5);
     if (y + rowHeight > height - 18) { footer(); tableHeader(); }
-    lines.forEach((value, index) => text(value, columns[index], y, 8, index === 0 ? ink : muted));
-    y += rowHeight; pdf.setDrawColor(...border); pdf.line(14, y - 3, width - 14, y - 3); pdf.line(14, y - rowHeight - 5, 14, y - 3); pdf.line(width - 14, y - rowHeight - 5, width - 14, y - 3);
+    pdf.setDrawColor(...border); pdf.setLineWidth(0.25); pdf.rect(14, y, width - 28, rowHeight);
+    lines.forEach((value, index) => {
+      const baseline = y + (rowHeight - (value.length - 1) * lineHeight) / 2 + 1;
+      text(value, columns[index], baseline, 8, index === 0 ? ink : muted, false, index >= 2 ? { align: 'center' } : undefined);
+    });
+    y += rowHeight;
   }
   footer();
   return pdf;
