@@ -14,7 +14,7 @@ export const PAGE_PERMISSIONS = [
   { key: 'player_item_deliveries', label: 'Jogadores · Enviar itens e consultar histórico' },
   { key: 'territorios', label: 'Territórios' },
   { key: 'donation_deliveries', label: 'Doações · Registrar e entregar' },
-  { key: 'personagem', label: 'Personagem' },
+  { key: 'personagem', label: 'Personagens' },
   { key: 'financeiro', label: 'Financeiro' },
   { key: 'administracao', label: 'Administração' },
 ];

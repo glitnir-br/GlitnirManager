@@ -1,6 +1,9 @@
 import React, { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { AlertTriangle, ChevronDown, FileSearch, Loader2, Package, Server, ShieldCheck, Sparkles, Upload, UserRound, WandSparkles, X } from 'lucide-react';
+import { AlertTriangle, ChevronDown, FileSearch, Loader2, Package, RefreshCw, Server, ShieldCheck, Sparkles, Upload, UserRound, WandSparkles, X } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { readPovLevels, currentCharacters } from '@/lib/povLevels';
+import { downloadPovLevels } from '@/lib/povLevelsExcel';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -39,7 +42,10 @@ export default function Personagem() {
   };
 
   return <div className="space-y-6">
-    <div><h1 className="text-2xl font-bold text-foreground md:text-3xl">Personagem</h1><p className="mt-1 text-sm text-muted-foreground">Inspecione arquivos .fch dos dois servidores sem modificar os saves.</p></div>
+    <div><h1 className="text-2xl font-bold text-foreground md:text-3xl">Personagens</h1><p className="mt-1 text-sm text-muted-foreground">Inspecione arquivos .fch dos dois servidores sem modificar os saves.</p></div>
+    <Tabs defaultValue="inspecao" className="space-y-4"><TabsList><TabsTrigger value="inspecao">Inspecionar personagem</TabsTrigger><TabsTrigger value="niveis">Níveis do PoV</TabsTrigger></TabsList>
+    <TabsContent value="niveis" forceMount className="data-[state=inactive]:hidden"><PovLevels /></TabsContent>
+    <TabsContent value="inspecao" className="space-y-6">
     <div className="relative max-w-2xl"><div className="flex items-center gap-2 rounded-xl border border-border bg-card p-2 shadow-sm"><Server className="ml-2 h-5 w-5 shrink-0 text-primary" /><Input value={characterSearch} onFocus={() => setCharacterOpen(true)} onChange={(event) => { setCharacterSearch(event.target.value); setCharacterOpen(true); }} placeholder="Buscar personagem nos servidores..." className="border-0 bg-transparent shadow-none focus-visible:ring-0" />{characterSearch && <button type="button" className="rounded-md p-2 text-muted-foreground hover:bg-secondary" onClick={() => { setCharacterSearch(''); setCharacterOpen(true); }} aria-label="Limpar busca"><X className="h-4 w-4" /></button>}<button type="button" className="rounded-md p-2 text-muted-foreground hover:bg-secondary" onClick={() => setCharacterOpen((value) => !value)} aria-label="Mostrar personagens"><ChevronDown className="h-4 w-4" /></button></div>{characterOpen && <div className="absolute z-20 mt-2 max-h-72 w-full overflow-y-auto rounded-xl border border-border bg-popover p-1 shadow-xl">{characterQuery.isLoading && <div className="flex items-center gap-2 p-3 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />Carregando personagens dos servidores...</div>}{characterQuery.error && <p className="p-3 text-sm text-destructive">{characterQuery.error.message}</p>}{!characterQuery.isLoading && !characterQuery.error && !characters.length && <p className="p-3 text-sm text-muted-foreground">Nenhum personagem encontrado.</p>}{characters.map((character) => <button key={`${character.server}-${character.path}`} type="button" onClick={() => analyzeRemote(character)} className="flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2.5 text-left hover:bg-secondary"><span className="min-w-0"><span className="block truncate font-medium text-foreground">{character.characterName}</span><span className="mt-0.5 block text-xs text-muted-foreground">Steam ID: {character.steamId || 'Não identificado'}</span>{character.backupAt && <span className="mt-0.5 block text-xs text-muted-foreground">Backup de {character.backupAt}</span>}</span><span className="flex shrink-0 flex-wrap justify-end gap-1">{character.backup && <span className="rounded border border-amber-500/40 bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300">Backup</span>}<span className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${character.server === 'server_1' ? 'border-blue-500/40 bg-blue-500/15 text-blue-300' : 'border-violet-500/40 bg-violet-500/15 text-violet-300'}`}>{serverLabel(character.server)}</span></span></button>)}</div>}</div>
     <label onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); analyze(event.dataTransfer.files?.[0]); }} className="flex min-h-44 cursor-pointer flex-col items-center justify-center gap-3 rounded-xl border-2 border-dashed border-primary/35 bg-primary/5 p-6 text-center transition-colors hover:border-primary hover:bg-primary/10">
       <Upload className="h-9 w-9 text-primary" /><div><p className="font-semibold text-foreground">{file?.name || 'Arraste ou selecione um personagem'}</p><p className="mt-1 text-xs text-muted-foreground">A análise acontece localmente no navegador. O arquivo original permanece intacto.</p></div>
@@ -48,7 +54,50 @@ export default function Personagem() {
     {loading && <div className="flex items-center justify-center gap-3 rounded-xl border border-border bg-card p-8"><div className="h-6 w-6 animate-spin rounded-full border-2 border-muted border-t-primary" /><span className="text-sm text-muted-foreground">Lendo personagem...</span></div>}
     {error && <div className="flex gap-3 rounded-xl border border-destructive/40 bg-destructive/10 p-4 text-sm text-destructive"><AlertTriangle className="h-5 w-5 shrink-0" /><span>{error}</span></div>}
     {result && <CharacterReport data={result} inventory={inventory} search={search} setSearch={setSearch} activity={activityQuery.data?.activity || []} activitySummary={activityQuery.data?.summary} activityLoading={activityQuery.isLoading} activityError={activityQuery.error?.message} />}
+    </TabsContent></Tabs>
   </div>;
+}
+
+function PovLevels() {
+  const [rows, setRows] = useState([]);
+  const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState({ done: 0, total: 0 });
+  const [error, setError] = useState('');
+  const [syncedAt, setSyncedAt] = useState(null);
+  const [search, setSearch] = useState('');
+  const [server, setServer] = useState('todos');
+  const sync = async () => {
+    setBusy(true); setError(''); setProgress({ done: 0, total: 0 });
+    try {
+      const listing = await characterApi({ action: 'list' });
+      const characters = currentCharacters(listing.characters || []);
+      const next = [];
+      setProgress({ done: 0, total: characters.length });
+      // Read sequentially to avoid flooding the file API with requests.
+      for (const character of characters) {
+        try {
+          const remote = await characterApi({ action: 'read', server: character.server, path: character.path });
+          const parsed = parseFch(base64ToBuffer(remote.contentBase64));
+          next.push({ ...character, characterName: parsed.name || character.characterName, ...readPovLevels(parsed.customData) });
+        } catch (caught) {
+          next.push({ ...character, level: null, craftLevel: null, error: caught.message || 'Falha ao ler personagem.' });
+        }
+        setProgress({ done: next.length, total: characters.length });
+      }
+      setRows(next); setSyncedAt(new Date());
+    } catch (caught) { setError(caught.message || 'Falha ao sincronizar personagens.'); }
+    finally { setBusy(false); }
+  };
+  const filtered = rows.filter((row) => (server === 'todos' || row.server === server) && `${row.characterName} ${row.steamId}`.toLocaleLowerCase('pt-BR').includes(search.toLocaleLowerCase('pt-BR')));
+  return <Panel title="Níveis do PoV" description="Nível e nível de ofício gravados nos arquivos atuais dos dois servidores. Backups são ignorados.">
+    <div className="mb-4 flex flex-wrap items-center gap-3"><Button onClick={sync} disabled={busy}><RefreshCw className={`mr-2 h-4 w-4 ${busy ? 'animate-spin' : ''}`} />{busy ? 'Sincronizando...' : 'Sincronizar'}</Button><span className="text-xs text-muted-foreground" role="status">{busy ? `Lendo ${progress.done} de ${progress.total} personagens...` : syncedAt ? `Última sincronização: ${syncedAt.toLocaleString('pt-BR')} · ${rows.length} personagens` : 'Clique em Sincronizar para carregar os níveis.'}</span></div>
+    <p className="mb-4 text-xs text-muted-foreground">Os valores refletem o último save do personagem. Dados ausentes aparecem como “Não informado”.</p>
+    {error && <p role="alert" className="mb-4 text-sm text-destructive">{error}</p>}
+    <Button variant="outline" className="mb-4" disabled={busy || !filtered.length} onClick={() => downloadPovLevels(filtered)}>Exportar para Excel</Button>
+    <p className="mb-4 text-xs text-muted-foreground">A exportação inclui os personagens exibidos com os filtros atuais.</p>
+    <div className="mb-4 flex flex-wrap gap-3"><Input aria-label="Buscar personagem ou Steam ID" placeholder="Buscar personagem ou Steam ID..." value={search} onChange={(event) => setSearch(event.target.value)} className="max-w-sm" /><select aria-label="Filtrar servidor" value={server} onChange={(event) => setServer(event.target.value)} className="h-10 rounded-md border border-input bg-background px-3 text-sm"><option value="todos">Todos os servidores</option><option value="server_1">Server 1</option><option value="server_2">Server 2</option></select></div>
+    <div className="overflow-x-auto rounded-xl border border-border"><table className="w-full min-w-[600px] text-sm"><thead className="bg-secondary/60 text-left text-xs uppercase text-muted-foreground"><tr>{['Nick do personagem', 'Steam ID', 'Nível', 'Nível de ofício'].map((label) => <th key={label} className="p-3">{label}</th>)}</tr></thead><tbody>{filtered.map((row) => <tr key={`${row.server}-${row.path}`} className="border-t border-border"><td className="p-3 font-medium">{row.characterName}{row.error && <p className="mt-1 text-xs text-destructive">{row.error}</p>}</td><td className="p-3 text-muted-foreground">{row.steamId || 'Não identificado'}</td><td className="p-3">{row.level ?? 'Não informado'}</td><td className="p-3">{row.craftLevel ?? 'Não informado'}</td></tr>)}{!filtered.length && <tr><td colSpan={4} className="p-8 text-center text-muted-foreground">{syncedAt ? 'Nenhum personagem encontrado.' : 'Nenhuma sincronização realizada.'}</td></tr>}</tbody></table></div>
+  </Panel>;
 }
 
 function PovDetails({ data }) {
