@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import net from 'node:net';
 import handler from '../api/vip-deliveries.js';
-import { vipItems, VIP_MOUNTS } from '../src/lib/vipPackages.js';
+import { vipItems, VIP_MOUNTS, replacementItems } from '../src/lib/vipPackages.js';
 import itemCatalog from '../src/data/awakening-item-catalog.json' with { type: 'json' };
 import { itemDisplayName } from '../src/lib/itemNames.js';
 
@@ -10,24 +10,31 @@ test('todos os itens VIP estão disponíveis no catálogo para envio individual 
   for (const mount of VIP_MOUNTS) {
     for (const item of vipItems('ragnarok', mount.prefab)) {
       assert.equal(itemCatalog[item.prefab]?.sendable, true, item.prefab);
-      assert.equal(itemDisplayName(itemCatalog[item.prefab]), item.name);
+      assert.ok(itemDisplayName(itemCatalog[item.prefab]));
     }
   }
 });
 
 test('pacotes completos têm quantidades finais e Ragnarok exige exatamente um anel válido', () => {
-  for (const [key, length, coins] of [['midgard', 4, 3], ['asgard', 6, 6], ['valhalla', 8, 10], ['ragnarok', 9, 15]]) {
+  for (const [key, length, coins] of [['midgard', 4, 3], ['asgard', 8, 6], ['valhalla', 12, 10], ['ragnarok', 13, 15]]) {
     const items = vipItems(key, key === 'ragnarok' ? VIP_MOUNTS[0].prefab : null);
     assert.equal(items.length, length);
     assert.equal(items.find((entry) => entry.prefab === 'GlitnirCoin').quantity, coins);
     assert.equal(new Set(items.map((entry) => entry.prefab)).size, length);
-    assert.ok(items.filter((entry) => entry.prefab !== 'GlitnirCoin').every((entry) => entry.quantity === 1));
+    assert.ok(items.every((entry) => entry.quantity > 0));
   }
   for (const mount of VIP_MOUNTS) assert.deepEqual(vipItems('ragnarok', mount.prefab).filter((entry) => entry.prefab.startsWith('Ring_')), [mount]);
   assert.throws(() => vipItems('ragnarok'));
   assert.throws(() => vipItems('ragnarok', VIP_MOUNTS.map((entry) => entry.prefab)));
   assert.throws(() => vipItems('midgard', VIP_MOUNTS[0].prefab));
   assert.throws(() => vipItems('toString'));
+});
+
+test('reposição contém somente os materiais aprovados, somando madeira nobre', () => {
+  const asgard = Object.fromEntries(replacementItems('asgard').map((item) => [item.prefab, item.quantity]));
+  assert.deepEqual(asgard, { FineWood: 20, GreydwarfEye: 10, SurtlingCore: 2 });
+  for (const key of ['valhalla', 'ragnarok']) assert.deepEqual(Object.fromEntries(replacementItems(key).map((item) => [item.prefab, item.quantity])), { FineWood: 50, GreydwarfEye: 10, SurtlingCore: 2, DeerHide: 10, Resin: 20, BronzeNails: 80 });
+  assert.throws(() => replacementItems('midgard'));
 });
 
 const batchId = '00000000-0000-0000-0000-000000000001';

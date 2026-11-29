@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { PGlite } from '@electric-sql/pglite';
-import { vipItems } from '../src/lib/vipPackages.js';
+import { vipItems, replacementItems } from '../src/lib/vipPackages.js';
 import { DEFAULT_DONATION_OPTIONS } from '../src/lib/donationOptions.js';
 
 const migrations = [
@@ -19,6 +19,7 @@ const migrations = [
   '20261022_000028_optional_item_delivery_quality.sql', '20261127_000040_vip_deliveries.sql',
   '20261128_000041_remove_test_rcon.sql',
   '20261012_000005_player_whitelist_sync.sql', '20261128_000042_donation_deliveries.sql',
+  '20261129_000044_vip_replacements.sql',
 ];
 
 async function database() {
@@ -159,6 +160,20 @@ test('somente um envio não conferido por jogador e prefab é permitido', async 
   await db.exec("update public.player_item_deliveries set status='verificada_nao_entregue'");
   await db.query(insert, ['em_processamento']);
   assert.equal((await db.query('select count(*)::int as n from public.player_item_deliveries')).rows[0].n, 2);
+});
+
+test('reposição antiga ou manual não cria lançamento financeiro e bloqueia duplicidade', async (t) => {
+  const db = await database(); t.after(() => db.close());
+  const player = (await db.query("insert into public.players(nick,steamid,server) values('Jogador','76561198000000001','server_1') returning id")).rows[0].id;
+  const source = (await db.query("insert into public.vip_package_deliveries(id,player_id,steamid,character_name,server,package_key,reference,items,created_by) values(gen_random_uuid(),$1,'76561198000000001','Jogador','server_1','asgard','original','[{\"prefab\":\"PT_PackedPortal_portal_wood\",\"quantity\":1}]','admin') returning id", [player])).rows[0].id;
+  const id = '20000000-0000-0000-0000-000000000001';
+  const create = (operation, original, pack) => db.query('select public.create_vip_replacement($1,$2,$3,$4,$5,$6,$7)', [operation,'server_1',player,original,pack,JSON.stringify(replacementItems(pack)),'admin']);
+  await create(id,source,'asgard');
+  await create(id,source,'asgard');
+  assert.equal((await db.query('select count(*)::int as n from public.financas')).rows[0].n,0);
+  await assert.rejects(create('20000000-0000-0000-0000-000000000002',null,'asgard'), { code: '23505' });
+  await login(db,'admin@example.test');
+  await assert.rejects(create('20000000-0000-0000-0000-000000000003',source,'asgard'), { code: '42501' });
 });
 
 test('entregas VIP impedem referência e item duplicados e bloqueiam escrita direta do cliente', async (t) => {
