@@ -72,8 +72,16 @@ function PovLevels() {
   const syncedAt = job?.synced_at ? new Date(job.synced_at) : null;
   const [search, setSearch] = useState('');
   const [server, setServer] = useState('todos');
+  const [sortField, setSortField] = useState('characterName');
+  const [sortDirection, setSortDirection] = useState('asc');
   const sync = () => syncMutation.mutate();
-  const filtered = rows.filter((row) => (server === 'todos' || row.server === server) && `${row.characterName} ${row.steamId}`.toLocaleLowerCase('pt-BR').includes(search.toLocaleLowerCase('pt-BR')));
+  const filtered = rows.filter((row) => (server === 'todos' || row.server === server) && `${row.characterName} ${row.steamId}`.toLocaleLowerCase('pt-BR').includes(search.toLocaleLowerCase('pt-BR'))).sort((a, b) => {
+    const left = a[sortField]; const right = b[sortField];
+    const missingLeft = left == null || left === ''; const missingRight = right == null || right === '';
+    if (missingLeft !== missingRight) return missingLeft ? 1 : -1;
+    const comparison = missingLeft ? 0 : typeof left === 'number' && typeof right === 'number' ? left - right : String(left).localeCompare(String(right), 'pt-BR', { numeric: true, sensitivity: 'base' });
+    return comparison * (sortDirection === 'asc' ? 1 : -1) || String(a.characterName || '').localeCompare(String(b.characterName || ''), 'pt-BR');
+  });
   return <Panel title="Níveis do PoV" description="Nível e nível de ofício gravados nos arquivos atuais dos dois servidores. Backups são ignorados.">
     <div className="mb-4 flex flex-wrap items-center gap-3"><Button onClick={sync} disabled={busy}><RefreshCw className={`mr-2 h-4 w-4 ${busy ? 'animate-spin' : ''}`} />{busy ? 'Sincronizando...' : 'Sincronizar'}</Button><span className="text-xs text-muted-foreground" role="status">{busy ? `Lendo ${progress.done} de ${progress.total} personagens...` : syncedAt ? `Última sincronização: ${syncedAt.toLocaleString('pt-BR')} · ${rows.length} personagens` : 'Clique em Sincronizar para carregar os níveis.'}</span></div>
     <p className="mb-4 text-xs text-muted-foreground">Os valores refletem o último save do personagem. Dados ausentes aparecem como “Não informado”.</p>
@@ -84,6 +92,7 @@ function PovLevels() {
     <Button variant="outline" className="mb-4" disabled={busy || !filtered.length} onClick={() => downloadPovLevels(filtered)}>Exportar para Excel</Button>
     <p className="mb-4 text-xs text-muted-foreground">A exportação inclui os personagens exibidos com os filtros atuais.</p>
     <div className="mb-4 flex flex-wrap gap-3"><Input aria-label="Buscar personagem ou Steam ID" placeholder="Buscar personagem ou Steam ID..." value={search} onChange={(event) => setSearch(event.target.value)} className="max-w-sm" /><select aria-label="Filtrar servidor" value={server} onChange={(event) => setServer(event.target.value)} className="h-10 rounded-md border border-input bg-background px-3 text-sm"><option value="todos">Todos os servidores</option><option value="server_1">Server 1</option><option value="server_2">Server 2</option></select></div>
+    <div className="mb-4 flex flex-wrap items-center gap-3"><label htmlFor="pov-sort-field" className="text-sm text-muted-foreground">Ordenar por</label><select id="pov-sort-field" value={sortField} onChange={(event) => setSortField(event.target.value)} className="h-10 rounded-md border border-input bg-background px-3 text-sm"><option value="characterName">Nick do personagem</option><option value="steamId">Steam ID</option><option value="level">Nível</option><option value="craftLevel">Nível de ofício</option></select><select aria-label="Direção da ordenação" value={sortDirection} onChange={(event) => setSortDirection(event.target.value)} className="h-10 rounded-md border border-input bg-background px-3 text-sm"><option value="asc">Crescente</option><option value="desc">Decrescente</option></select></div>
     <div className="overflow-x-auto rounded-xl border border-border"><table className="w-full min-w-[600px] text-sm"><thead className="bg-secondary/60 text-left text-xs uppercase text-muted-foreground"><tr>{['Nick do personagem', 'Steam ID', 'Nível', 'Nível de ofício'].map((label) => <th key={label} className="p-3">{label}</th>)}</tr></thead><tbody>{filtered.map((row) => <tr key={`${row.server}-${row.path}`} className="border-t border-border"><td className="p-3 font-medium">{row.characterName}{row.error && <p className="mt-1 text-xs text-destructive">{row.error}</p>}</td><td className="p-3 text-muted-foreground">{row.steamId || 'Não identificado'}</td><td className="p-3">{row.level ?? 'Não informado'}</td><td className="p-3">{row.craftLevel ?? 'Não informado'}</td></tr>)}{!filtered.length && <tr><td colSpan={4} className="p-8 text-center text-muted-foreground">{syncedAt ? 'Nenhum personagem encontrado.' : 'Nenhuma sincronização realizada.'}</td></tr>}</tbody></table></div>
   </Panel>;
 }

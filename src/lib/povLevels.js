@@ -6,7 +6,19 @@ export function readPovLevels(customData = {}) {
     const value = Number(raw);
     return Number.isSafeInteger(value) && value >= 0 ? value : null;
   };
-  return { level: level('pt.level'), craftLevel: level('pt.craft.level') };
+  const craftTotal = customData['pt.craft.total.v2'];
+  let craftLevel = level('pt.craft.level');
+  if (customData['pt.craft.balance.v2'] === '1' && typeof craftTotal === 'string' && craftTotal.trim() && Number.isFinite(Number(craftTotal)) && Number(craftTotal) >= 0) {
+    const total = Number(craftTotal);
+    let low = 0; let high = 1062;
+    while (low < high) {
+      const mid = Math.ceil((low + high) / 2);
+      const cost = Math.round((243.424136333742 * mid + 0.9751 * mid * mid) * 10) / 10;
+      if (cost <= total) low = mid; else high = mid - 1;
+    }
+    craftLevel = low + 1;
+  }
+  return { level: level('pt.level'), craftLevel };
 }
 
 export function currentCharacters(characters) {
