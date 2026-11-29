@@ -1,6 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
 import { randomUUID } from 'node:crypto';
-import { vipItems, replacementItems } from '../src/lib/vipPackages.js';
+import { vipItems } from '../src/lib/vipPackages.js';
 import { executeDelivery } from '../src/lib/delivery-result.js';
 import { executeRcon } from './rcon.js';
 import { DEFAULT_DONATION_OPTIONS } from '../src/lib/donationOptions.js';
@@ -35,18 +35,6 @@ export default async function handler(req, res) {
       const { data, error } = await admin.from('vip_package_deliveries').select('*, deliveries:player_item_deliveries(*)').eq('server', server).order('created_at', { ascending: false });
       if (error) throw error;
       return send(200, { batches: data });
-    }
-    if (action === 'replacement-create') {
-      if (!uuid(body.operationKey) || !uuid(body.playerId) || (body.sourceId && !uuid(body.sourceId))) throw fail('Jogador ou entrega inválida.');
-      let items;
-      try { items = replacementItems(body.packageKey); } catch (error) { throw fail(error.message); }
-      const { data: id, error } = await admin.rpc('create_vip_replacement', { p_id: body.operationKey, p_server: server, p_player_id: body.playerId, p_source: body.sourceId || null, p_package: body.packageKey, p_items: items, p_actor: email });
-      if (error?.code === '23505') throw fail('Já existe uma reposição para este jogador neste servidor. Confira o histórico.', 409);
-      if (error?.code === 'P0001') throw fail(error.message);
-      if (error) throw error;
-      const { data: batch, error: readError } = await admin.from('vip_package_deliveries').select('*, deliveries:player_item_deliveries(*)').eq('id', id).eq('server', server).single();
-      if (readError) throw readError;
-      return send(200, { batch });
     }
     if (action === 'create') {
       if (!uuid(body.operationKey) || !uuid(body.playerId)) throw fail('Jogador ou identificação inválida.');
