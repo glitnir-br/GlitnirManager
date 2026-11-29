@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, ChevronDown, FileSearch, Loader2, Package, RefreshCw, Server, ShieldCheck, Sparkles, Upload, UserRound, WandSparkles, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { downloadPovLevels } from '@/lib/povLevelsExcel';
+import PovCharts from '@/components/characters/PovCharts';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -72,8 +73,8 @@ function PovLevels() {
   const syncedAt = job?.synced_at ? new Date(job.synced_at) : null;
   const [search, setSearch] = useState('');
   const [server, setServer] = useState('todos');
-  const [sortField, setSortField] = useState('characterName');
-  const [sortDirection, setSortDirection] = useState('asc');
+  const [sortField, setSortField] = useState('level');
+  const [sortDirection, setSortDirection] = useState('desc');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
   const sync = () => syncMutation.mutate();
@@ -97,6 +98,7 @@ function PovLevels() {
     <Button variant="outline" className="mb-4" disabled={busy || !filtered.length} onClick={() => downloadPovLevels(filtered)}>Exportar para Excel</Button>
     <p className="mb-4 text-xs text-muted-foreground">A exportação inclui todos os personagens que correspondem aos filtros, em todas as páginas.</p>
     <div className="mb-4 flex flex-wrap gap-3"><Input aria-label="Buscar personagem ou Steam ID" placeholder="Buscar personagem ou Steam ID..." value={search} onChange={(event) => setSearch(event.target.value)} className="max-w-sm" /><select aria-label="Filtrar servidor" value={server} onChange={(event) => setServer(event.target.value)} className="h-10 rounded-md border border-input bg-background px-3 text-sm"><option value="todos">Todos os servidores</option><option value="server_1">Server 1</option><option value="server_2">Server 2</option></select></div>
+    <PovCharts rows={rows} server={server} search={search} />
     <div className="mb-4 flex flex-wrap items-center gap-3"><label htmlFor="pov-sort-field" className="text-sm text-muted-foreground">Ordenar por</label><select id="pov-sort-field" value={sortField} onChange={(event) => setSortField(event.target.value)} className="h-10 rounded-md border border-input bg-background px-3 text-sm"><option value="characterName">Nick do personagem</option><option value="steamId">Steam ID</option><option value="level">Nível</option><option value="craftLevel">Nível de ofício</option></select><select aria-label="Direção da ordenação" value={sortDirection} onChange={(event) => setSortDirection(event.target.value)} className="h-10 rounded-md border border-input bg-background px-3 text-sm"><option value="asc">Crescente</option><option value="desc">Decrescente</option></select></div>
     <div className="overflow-x-auto rounded-xl border border-border"><table className="w-full min-w-[600px] text-sm"><thead className="bg-secondary/60 text-left text-xs uppercase text-muted-foreground"><tr>{['Nick do personagem', 'Steam ID', 'Nível', 'Nível de ofício'].map((label) => <th key={label} className="p-3">{label}</th>)}</tr></thead><tbody>{pageRows.map((row) => <tr key={`${row.server}-${row.path}`} className="border-t border-border"><td className="p-3 font-medium">{row.characterName}{row.error && <p className="mt-1 text-xs text-destructive">{row.error}</p>}</td><td className="p-3 text-muted-foreground">{row.steamId || 'Não identificado'}</td><td className="p-3">{row.level ?? 'Não informado'}</td><td className="p-3">{row.craftLevel ?? 'Não informado'}</td></tr>)}{!filtered.length && <tr><td colSpan={4} className="p-8 text-center text-muted-foreground">{syncedAt ? 'Nenhum personagem encontrado.' : 'Nenhuma sincronização realizada.'}</td></tr>}</tbody></table></div>
     <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm"><span role="status" className="text-muted-foreground">{filtered.length ? `${(currentPage - 1) * pageSize + 1}–${Math.min(currentPage * pageSize, filtered.length)} de ${filtered.length} personagens` : 'Nenhum personagem'} · Página {currentPage} de {pageCount}</span><div className="flex flex-wrap items-center gap-2"><label htmlFor="pov-page-size" className="text-muted-foreground">Por página</label><select id="pov-page-size" value={pageSize} onChange={(event) => { setPageSize(Number(event.target.value)); setPage(1); }} className="h-9 rounded-md border border-input bg-background px-2"><option value={25}>25</option><option value={50}>50</option><option value={100}>100</option></select><Button variant="outline" size="sm" disabled={currentPage <= 1} onClick={() => setPage(currentPage - 1)}>Anterior</Button><Button variant="outline" size="sm" disabled={currentPage >= pageCount} onClick={() => setPage(currentPage + 1)}>Próxima</Button></div></div>
