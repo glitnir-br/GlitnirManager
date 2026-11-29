@@ -1,4 +1,7 @@
 {
+  "functions": {
+    "api/character-files.js": { "maxDuration": 300 }
+  },
   "rewrites": [
     {
       "source": "/(.*)",

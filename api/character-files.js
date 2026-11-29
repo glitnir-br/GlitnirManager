@@ -1,4 +1,8 @@
 import { createClient } from '@supabase/supabase-js';
+import { randomUUID } from 'node:crypto';
+import { waitUntil } from '@vercel/functions';
+import { parseFch } from '../src/lib/fchParser.js';
+import { runCharacterLevelsJob } from '../server/character-levels-job.js';
 
 const MAX_CHARACTER_SIZE = 8 * 1024 * 1024;
 const MAX_ACTIVITY_FILES = 5;
@@ -31,10 +35,10 @@ async function ptero(path, options = {}) {
   if (!base || !key) throw new Error('Configuração do Pterodactyl incompleta.');
   let response;
   for (let attempt = 0; attempt < 3; attempt += 1) {
-    response = await fetch(`${base}${path}`, { headers: { Authorization: `Bearer ${key}`, Accept: 'application/json' } });
+    response = await fetch(`${base}${path}`, { headers: { Authorization: `Bearer ${key}`, Accept: 'application/json' }, signal: AbortSignal.timeout(15000) });
     if (response.status !== 429 || attempt === 2) break;
     const retryAfter = Number(response.headers.get('retry-after'));
-    await new Promise((resolve) => setTimeout(resolve, Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : (attempt + 1) * 1200));
+    await new Promise((resolve) => setTimeout(resolve, Number.isFinite(retryAfter) && retryAfter > 0 ? Math.min(retryAfter * 1000, 3000) : (attempt + 1) * 1200));
   }
   if (!response.ok) {
     const error = new Error(`Pterodactyl respondeu ${response.status}.`);
@@ -61,6 +65,7 @@ async function auth(req) {
   if (permissionError) throw permissionError;
   const allowed = profile.role === 'adm_principal' || (permissions?.length ? permissions.some((item) => item.page_key === 'personagem' && item.allowed) : profile.role === 'administrador');
   if (!allowed) { const error = new Error('Seu cargo não possui permissão para acessar Personagem.'); error.status = 403; throw error; }
+  return admin;
 }
 
 async function charactersIn(server) {
@@ -143,11 +148,71 @@ function summarizeActivity(events) {
   return { total: ordered.length, connections: eventCounts.CONNECTED || 0, disconnections: eventCounts.DISCONNECTED || 0, eventCounts, sessions: sessions.slice(-20).reverse(), pickups: ranked(ordered, 'PICKUP', 'item'), drops: ranked(ordered, 'ITEM_DROP', 'item'), builds: ranked(ordered, 'BUILD', 'piece'), removals: ranked(ordered, 'BUILD_REMOVE', 'piece'), modCounts, alerts, lastActivity: ordered.length ? activityMoment(ordered.at(-1)) : null };
 }
 
+function runLevels(admin, token, job) {
+  return runCharacterLevelsJob({
+    job,
+    list: async () => (await Promise.all(['server_1', 'server_2'].map(async (server) => (await charactersIn(server)).map((file) => ({ ...file, server }))))).flat()
+      .sort((a, b) => `${a.characterName}-${a.steamId}`.localeCompare(`${b.characterName}-${b.steamId}`, 'pt-BR')),
+    read: async (character) => {
+      if (character.size > MAX_CHARACTER_SIZE) throw new Error('O arquivo de personagem excede 8 MB.');
+      const payload = await ptero(`/api/client/servers/${serverId(character.server)}/files/contents?file=${encodeURIComponent(character.path)}`, { binary: true });
+      if (!payload.byteLength || payload.byteLength > MAX_CHARACTER_SIZE) throw new Error('Arquivo de personagem inválido ou maior que 8 MB.');
+      return payload;
+    },
+    parse: parseFch,
+    save: async (changes) => {
+      const { data, error } = await admin.from('character_levels_job').update({ ...changes, updated_at: new Date().toISOString() }).eq('id', true).eq('token', token).eq('status', 'running').select('id');
+      if (error) throw error;
+      if (!data?.length) throw new Error('Sincronização cancelada ou substituída.');
+    },
+    continueJob: async () => {
+      // Never use request headers/Host as a target. This is a private, rotating capability.
+      const host = process.env.VERCEL_ENV === 'production' ? process.env.VERCEL_PROJECT_PRODUCTION_URL || process.env.VERCEL_URL : process.env.VERCEL_URL;
+      if (!host || !/^[a-z0-9.-]+$/i.test(host)) throw new Error('Endereço da execução em segundo plano não configurado.');
+      const response = await fetch(`https://${host}/api/character-files`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json', ...(process.env.VERCEL_AUTOMATION_BYPASS_SECRET ? { 'x-vercel-protection-bypass': process.env.VERCEL_AUTOMATION_BYPASS_SECRET } : {}) },
+        body: JSON.stringify({ action: 'levels-continue', token }), signal: AbortSignal.timeout(20000),
+      });
+      if (!response.ok) throw new Error(`Falha ao continuar a sincronização no servidor (${response.status}).`);
+    },
+  }).catch((error) => console.error('Falha na sincronização de níveis:', error.message));
+}
+
 export default async function handler(req, res) {
   if (req.method !== 'POST') return send(res, 405, { error: 'Método não permitido.' });
   try {
-    await auth(req);
     const action = req.body?.action || 'list';
+    if (action === 'levels-continue') {
+      const oldToken = req.body?.token;
+      if (typeof oldToken !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(oldToken)) return send(res, 403, { error: 'Execução inválida.' });
+      const admin = createClient(process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY, { auth: { persistSession: false } });
+      const token = randomUUID();
+      const { data: job, error } = await admin.from('character_levels_job').update({ token, updated_at: new Date().toISOString() }).eq('id', true).eq('token', oldToken).eq('status', 'running').select('queue,entries').maybeSingle();
+      if (error) throw error;
+      if (!job) return send(res, 409, { error: 'Execução cancelada, substituída ou já iniciada.' });
+      waitUntil(runLevels(admin, token, job));
+      return send(res, 202, { accepted: true });
+    }
+    const admin = await auth(req);
+    if (['levels-status', 'levels-sync', 'levels-cancel'].includes(action)) {
+      if (action === 'levels-cancel') {
+        const { error } = await admin.from('character_levels_job').update({ status: 'cancelled', token: randomUUID(), queue: null, entries: [], error: null, updated_at: new Date().toISOString() }).eq('id', true).eq('status', 'running');
+        if (error) throw error;
+      }
+      if (action === 'levels-sync') {
+        const token = randomUUID();
+        const { data: acquired, error } = await admin.rpc('start_character_levels_job', { p_token: token });
+        if (error) throw error;
+        if (acquired) waitUntil(runLevels(admin, token));
+      }
+      const { data: job, error } = await admin.from('character_levels_job').select('status,done,total,rows,synced_at,error,updated_at').eq('id', true).maybeSingle();
+      if (error) throw error;
+      if (job?.status === 'running' && Date.now() - new Date(job.updated_at).getTime() > 360_000) {
+        job.status = 'failed'; job.error = 'A sincronização foi interrompida no servidor. Sincronize novamente.';
+      }
+      res.setHeader?.('Cache-Control', 'no-store');
+      return send(res, 200, { job });
+    }
     if (action === 'list') {
       const listings = await Promise.all(['server_1', 'server_2'].map(async (server) => [server, await charactersIn(server)]));
       const characters = listings.flatMap(([server, files]) => files.map((file) => ({ ...file, server })));

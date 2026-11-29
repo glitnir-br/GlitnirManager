@@ -67,8 +67,17 @@ As migrações mais recentes são:
 | `20261128_000042_donation_deliveries.sql` | Registro integrado de doações e entregas. |
 | `20261128_000043_finance_delete_legacy.sql` | Preservação do histórico de entregas antigas ao excluir o lançamento financeiro relacionado. |
 | `20261129_000044_vip_replacements.sql` | Estrutura e função de reposições VIP. O fluxo de criação foi removido da interface e da API atuais; os registros existentes continuam no histórico. |
+| `20261129_000045_character_levels_job.sql` | Tarefa de sincronização dos níveis PoV no servidor, com progresso persistente e cancelamento. |
 
 Essas migrações complementam as anteriores, sem substituí-las. Aplique as pendências antes de publicar uma versão que dependa delas.
+
+## Personagens e níveis do PoV
+
+Em `/personagem`, a aba **Níveis do PoV** sincroniza os arquivos atuais dos dois servidores, ignorando backups. A tabela e o Excel contêm nick do personagem, Steam ID, nível e nível de ofício. O Excel respeita os filtros da tela e mantém o Steam ID como texto.
+
+A sincronização roda na API com `waitUntil`, salva fila, progresso e resultado no Supabase e continua mesmo com a página fechada. Execuções longas passam a fila persistida para uma nova execução do servidor antes do limite de duração da função. O botão **Cancelar sincronização** revoga a execução atual e preserva o último resultado concluído; uma leitura já iniciada pode terminar, mas não poderá publicar resultados depois do cancelamento. A API impede execuções simultâneas e permite iniciar outra após cancelar ou detectar uma execução sem progresso por seis minutos.
+
+Na Vercel, `api/character-files.js` usa duração máxima de 300 segundos. A continuação utiliza `VERCEL_PROJECT_PRODUCTION_URL` em produção ou `VERCEL_URL` nos demais ambientes. Se a implantação estiver protegida, configure `VERCEL_AUTOMATION_BYPASS_SECRET` para permitir a chamada interna. A interface apenas inicia, cancela e consulta a tarefa; não baixa nem interpreta os arquivos para montar essa tabela.
 
 ## Doações e entregas
 

@@ -1,8 +1,7 @@
 import React, { useMemo, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, ChevronDown, FileSearch, Loader2, Package, RefreshCw, Server, ShieldCheck, Sparkles, Upload, UserRound, WandSparkles, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { readPovLevels, currentCharacters } from '@/lib/povLevels';
 import { downloadPovLevels } from '@/lib/povLevelsExcel';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -59,39 +58,28 @@ export default function Personagem() {
 }
 
 function PovLevels() {
-  const [rows, setRows] = useState([]);
-  const [busy, setBusy] = useState(false);
-  const [progress, setProgress] = useState({ done: 0, total: 0 });
-  const [error, setError] = useState('');
-  const [syncedAt, setSyncedAt] = useState(null);
+  const { user } = useAuth();
+  const queryClient = useQueryClient();
+  const queryKey = ['character-levels-job', user?.id];
+  const jobQuery = useQuery({ queryKey, queryFn: () => characterApi({ action: 'levels-status' }), enabled: Boolean(user), refetchInterval: (query) => query.state.data?.job?.status === 'running' ? 2000 : false });
+  const syncMutation = useMutation({ mutationFn: () => characterApi({ action: 'levels-sync' }), onSuccess: (data) => queryClient.setQueryData(queryKey, data) });
+  const cancelMutation = useMutation({ mutationFn: () => characterApi({ action: 'levels-cancel' }), onSuccess: (data) => queryClient.setQueryData(queryKey, data) });
+  const job = jobQuery.data?.job;
+  const rows = job?.rows || [];
+  const busy = syncMutation.isPending || job?.status === 'running';
+  const progress = { done: job?.done || 0, total: job?.total || 0 };
+  const error = cancelMutation.error?.message || syncMutation.error?.message || jobQuery.error?.message || job?.error;
+  const syncedAt = job?.synced_at ? new Date(job.synced_at) : null;
   const [search, setSearch] = useState('');
   const [server, setServer] = useState('todos');
-  const sync = async () => {
-    setBusy(true); setError(''); setProgress({ done: 0, total: 0 });
-    try {
-      const listing = await characterApi({ action: 'list' });
-      const characters = currentCharacters(listing.characters || []);
-      const next = [];
-      setProgress({ done: 0, total: characters.length });
-      // Read sequentially to avoid flooding the file API with requests.
-      for (const character of characters) {
-        try {
-          const remote = await characterApi({ action: 'read', server: character.server, path: character.path });
-          const parsed = parseFch(base64ToBuffer(remote.contentBase64));
-          next.push({ ...character, characterName: parsed.name || character.characterName, ...readPovLevels(parsed.customData) });
-        } catch (caught) {
-          next.push({ ...character, level: null, craftLevel: null, error: caught.message || 'Falha ao ler personagem.' });
-        }
-        setProgress({ done: next.length, total: characters.length });
-      }
-      setRows(next); setSyncedAt(new Date());
-    } catch (caught) { setError(caught.message || 'Falha ao sincronizar personagens.'); }
-    finally { setBusy(false); }
-  };
+  const sync = () => syncMutation.mutate();
   const filtered = rows.filter((row) => (server === 'todos' || row.server === server) && `${row.characterName} ${row.steamId}`.toLocaleLowerCase('pt-BR').includes(search.toLocaleLowerCase('pt-BR')));
   return <Panel title="Níveis do PoV" description="Nível e nível de ofício gravados nos arquivos atuais dos dois servidores. Backups são ignorados.">
     <div className="mb-4 flex flex-wrap items-center gap-3"><Button onClick={sync} disabled={busy}><RefreshCw className={`mr-2 h-4 w-4 ${busy ? 'animate-spin' : ''}`} />{busy ? 'Sincronizando...' : 'Sincronizar'}</Button><span className="text-xs text-muted-foreground" role="status">{busy ? `Lendo ${progress.done} de ${progress.total} personagens...` : syncedAt ? `Última sincronização: ${syncedAt.toLocaleString('pt-BR')} · ${rows.length} personagens` : 'Clique em Sincronizar para carregar os níveis.'}</span></div>
     <p className="mb-4 text-xs text-muted-foreground">Os valores refletem o último save do personagem. Dados ausentes aparecem como “Não informado”.</p>
+    <p className="mb-4 text-xs text-muted-foreground">A sincronização é executada no servidor e continua mesmo ao sair ou fechar esta página. O resultado fica salvo para consulta.</p>
+    {['running', 'failed'].includes(job?.status) && <Button variant="destructive" className="mb-4" disabled={cancelMutation.isPending} onClick={() => cancelMutation.mutate()}>{cancelMutation.isPending ? 'Cancelando...' : 'Cancelar sincronização'}</Button>}
+    {job?.status === 'cancelled' && <p role="status" className="mb-4 text-sm text-muted-foreground">Sincronização cancelada. O último resultado concluído foi preservado.</p>}
     {error && <p role="alert" className="mb-4 text-sm text-destructive">{error}</p>}
     <Button variant="outline" className="mb-4" disabled={busy || !filtered.length} onClick={() => downloadPovLevels(filtered)}>Exportar para Excel</Button>
     <p className="mb-4 text-xs text-muted-foreground">A exportação inclui os personagens exibidos com os filtros atuais.</p>

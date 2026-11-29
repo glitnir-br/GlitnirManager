@@ -1,5 +1,5 @@
-import itemCatalog from '@/data/awakening-item-catalog.json';
-import { itemDisplayName } from '@/lib/itemNames';
+import itemCatalog from '../data/awakening-item-catalog.json' with { type: 'json' };
+import { itemDisplayName } from './itemNames.js';
 
 const textDecoder = new TextDecoder('utf-8', { fatal: true });
 const DIFFICULTIES = ['Geral', 'Qualquer', 'Martelo', 'Casual', 'Muito fácil', 'Fácil', 'Normal', 'Difícil', 'Muito difícil', 'Extremo'];
