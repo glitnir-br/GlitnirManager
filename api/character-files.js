@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { waitUntil } from '@vercel/functions';
 import { parseFch } from '../src/lib/fchParser.js';
 import { excludeServerAdmins, parseAdminSteamIds, runCharacterLevelsJob } from '../server/character-levels-job.js';
+import { readMarketplaceBank } from '../server/marketplace-bank.js';
 
 const MAX_CHARACTER_SIZE = 8 * 1024 * 1024;
 const ADMINLIST_PATH = '/.config/unity3d/IronGate/Valheim/adminlist.txt';
@@ -168,6 +169,12 @@ function runLevels(admin, token, job) {
       return payload;
     },
     parse: parseFch,
+    readBalances: async () => {
+      const path = '/BepInEx/config/Marketplace/SavedData/DB.db';
+      const payload = await ptero(`/api/client/servers/${serverId('server_1')}/files/contents?file=${encodeURIComponent(path)}`, { binary: true });
+      if (!payload.byteLength || payload.byteLength > 64 * 1024 * 1024) throw new Error('Arquivo do marketplace vazio ou maior que 64 MB.');
+      return readMarketplaceBank(payload);
+    },
     save: async (changes) => {
       const { data, error } = await admin.from('character_levels_job').update({ ...changes, updated_at: new Date().toISOString() }).eq('id', true).eq('token', token).eq('status', 'running').select('id');
       if (error) throw error;

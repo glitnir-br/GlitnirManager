@@ -18,7 +18,7 @@ test('Excel preserves Steam IDs, numeric levels, missing data and safe nicknames
   assert.match(sheet, /<c r="F2"><v>0<\/v><\/c>/);
   assert.match(sheet, /=1\+1&lt;&amp;/);
   assert.match(sheet, /Não informado/);
-  assert.match(sheet, /autoFilter ref="A1:F3"/);
+  assert.match(sheet, /autoFilter ref="A1:H3"/);
   assert.doesNotMatch(sheet, /<f[ >]/);
   assert.equal(Object.keys(files).length, 5);
 });

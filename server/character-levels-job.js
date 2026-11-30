@@ -9,7 +9,7 @@ export function excludeServerAdmins(characters, adminIdsByServer) {
 }
 
 // The worker owns the whole operation; browser polling only observes persisted progress.
-export async function runCharacterLevelsJob({ list, read, parse, save, continueJob, job = {}, now = Date.now }) {
+export async function runCharacterLevelsJob({ list, read, parse, save, continueJob, readBalances, job = {}, now = Date.now }) {
   const started = now();
   try {
     const characters = job.queue || currentCharacters(await list());
@@ -30,7 +30,21 @@ export async function runCharacterLevelsJob({ list, read, parse, save, continueJ
       }
       await save({ done: rows.length, entries: [...rows] });
     }
-    await save({ rows, status: 'completed', synced_at: new Date(now()).toISOString(), error: null, queue: null, entries: [] });
+    let balanceError = null;
+    if (readBalances) {
+      try {
+        const balances = await readBalances();
+        for (const row of rows) {
+          const balance = row.steamId ? balances.get(row.steamId) : null;
+          row.coins = row.steamId ? balance?.coins ?? 0 : null;
+          row.glitnirCoin = row.steamId ? balance?.glitnirCoin ?? 0 : null;
+        }
+      } catch (error) {
+        balanceError = `Saldos indisponíveis: ${error.message || 'falha na leitura do banco.'} Sincronize novamente.`;
+        for (const row of rows) { row.coins = null; row.glitnirCoin = null; }
+      }
+    }
+    await save({ rows, status: 'completed', synced_at: new Date(now()).toISOString(), error: balanceError, queue: null, entries: [] });
   } catch (error) {
     await save({ status: 'failed', error: error.message || 'Falha ao sincronizar personagens.' });
   }
