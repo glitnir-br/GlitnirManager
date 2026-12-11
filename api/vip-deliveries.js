@@ -90,6 +90,16 @@ export default async function handler(req, res) {
       if (error) throw error;
       return data;
     } });
+    if (result.status === 'entregue') {
+      try {
+        const { data: earlier, error } = await admin.from('player_item_deliveries').select('id').eq('vip_delivery_id', batch.id).neq('id', delivery.id).in('status', ['entregue', 'verificada_entregue']).limit(1);
+        if (!error && !earlier?.length && /^\d{10,25}$/.test(String(batch.steamid))) {
+          await executeRcon(server, `whisper ${batch.steamid} Você recebeu sua recompensa de doação! Obrigado por apoiar o Glitnir Awakening. Aproveite sua aventura!`);
+        }
+      } catch {
+        // A notificação é opcional e não altera o resultado da entrega.
+      }
+    }
     return send(result.status === 'entregue' ? 200 : 409, { delivery: result.delivery, error: result.status === 'entregue' ? undefined : 'Envio interrompido. Confira o resultado no histórico antes de continuar.' });
   } catch (error) { return send(error.status || 500, { error: error.message || 'Falha na entrega VIP.' }); }
 }

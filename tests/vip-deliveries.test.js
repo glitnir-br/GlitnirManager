@@ -116,7 +116,7 @@ test('envia comando mpmail pelo RCON com quantidade do pacote e registra o resul
     const id = buffer.readInt32LE(4);
     const payload = buffer.subarray(12, buffer.length - 2).toString();
     if (id === 2) commands.push(payload);
-    const text = Buffer.from(id === 2 ? 'Mail sent successfully' : '');
+    const text = Buffer.from(id === 2 ? (payload.startsWith('whisper ') ? 'Player not found' : 'Mail sent successfully') : '');
     const reply = Buffer.alloc(14 + text.length);
     reply.writeInt32LE(10 + text.length, 0); reply.writeInt32LE(id, 4); reply.writeInt32LE(id === 1 ? 2 : 0, 8); text.copy(reply, 12);
     socket.write(reply);
@@ -126,7 +126,10 @@ test('envia comando mpmail pelo RCON com quantidade do pacote e registra o resul
   process.env.RCON_SERVER_1_HOST = '127.0.0.1'; process.env.RCON_SERVER_1_PORT = String(server.address().port); process.env.RCON_SERVER_1_PASSWORD = 'test';
   const result = await request({ quantity: 999, steamid: '99999999999' });
   assert.equal(result.statusCode, 200);
-  assert.deepEqual(commands, [`consoleCommand mpmail send ${batch.steamid} GlitnirCoin 3`]);
+  assert.deepEqual(commands, [
+    `consoleCommand mpmail send ${batch.steamid} GlitnirCoin 3`,
+    `whisper ${batch.steamid} Você recebeu sua recompensa de doação! Obrigado por apoiar o Glitnir Awakening. Aproveite sua aventura!`,
+  ]);
   assert.equal(inserted.vip_delivery_id, batchId);
   assert.equal(inserted.quality, null);
   assert.equal(updates[0].body.status, 'entregue');
